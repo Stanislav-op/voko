@@ -11,20 +11,20 @@
   },
   "dependencies": {
     "@app/shared": "workspace:*",
-    "@fontsource-variable/atkinson-hyperlegible-mono": "5.3.0",
-    "@fontsource-variable/source-sans-3": "5.3.1",
-    "@telnyx/webrtc": "2.28.2",
-    "altcha": "3.6.0",
+    "@fontsource-variable/atkinson-hyperlegible-mono": "5.3.1",
+    "@fontsource-variable/source-sans-3": "5.3.2",
+    "@telnyx/webrtc": "2.29.0",
+    "altcha": "3.9.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "wouter": "3.13.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.0",
+    "@vitejs/plugin-react": "6.3.1",
     "tailwindcss": "4.3.5",
-    "vite": "8.3.8"
+    "vite": "8.4.3"
   }
 }
