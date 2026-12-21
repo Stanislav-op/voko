@@ -1,0 +1,452 @@
+@import '@fontsource-variable/source-sans-3/wght.css';
+@import '@fontsource-variable/atkinson-hyperlegible-mono/wght.css';
+@import 'tailwindcss';
+
+/*
+ * A plain nonprofit web page: a violet strip with the name, tabs on white, short ruled sections,
+ * ruled boxes for work. Light only. Green for credit, red only for emergencies and
+ * errors. Source Sans 3 for text; Atkinson Hyperlegible Mono keeps the 12 words and numbers
+ * easy to tell apart.
+ */
+
+:root {
+  color-scheme: light;
+  --ground: #ffffff;
+  --panel: #ffffff;
+  --tint: #f5f2fa;
+  --ink: #1d1926;
+  --muted: #554f61;
+  --line: #dcd6e6;
+  --steel: #8f86a1;
+  --accent: #5b2e9b;
+  --accent-strong: #3d1c6d;
+  --on-accent: #ffffff;
+  --band: #45286f;
+  --on-band: #ffffff;
+  --band-muted: #d9cbef;
+  --credit: #17734a;
+  --credit-panel: #e2f3ea;
+  --ok: #17734a;
+  --alarm: #a8202a;
+  --alarm-panel: #fcf1f1;
+  --alarm-line: #ebc4c6;
+}
+
+@theme inline {
+  --font-sans: 'Source Sans 3 Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono Variable', ui-monospace, monospace;
+  --color-ground: var(--ground);
+  --color-panel: var(--panel);
+  --color-tint: var(--tint);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-steel: var(--steel);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-on-accent: var(--on-accent);
+  --color-band: var(--band);
+  --color-on-band: var(--on-band);
+  --color-band-muted: var(--band-muted);
+  --color-credit: var(--credit);
+  --color-credit-panel: var(--credit-panel);
+  --color-ok: var(--ok);
+  --color-alarm: var(--alarm);
+  --color-alarm-panel: var(--alarm-panel);
+  --color-alarm-line: var(--alarm-line);
+}
+
+@layer base {
+  html {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 100%;
+    -webkit-text-size-adjust: 100%;
+    scrollbar-color: var(--steel) var(--tint);
+    accent-color: var(--accent);
+    caret-color: var(--accent);
+  }
+
+  body {
+    min-height: 100dvh;
+    background: var(--ground);
+    font-size: 1.0625rem;
+    line-height: 1.6;
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  h1,
+  h2,
+  h3 {
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+
+  h1,
+  h2 {
+    color: var(--accent);
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+
+  h3 {
+    font-weight: 600;
+  }
+
+  a {
+    color: var(--accent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+
+  a:hover {
+    color: var(--accent-strong);
+    text-decoration-thickness: 2px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 3px;
+  }
+
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+    color: inherit;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* The violet strip: the name on the left, the account action on the right. */
+  .strip {
+    background: var(--band);
+    color: var(--on-band);
+  }
+
+  .strip :where(:focus-visible) {
+    outline-color: var(--on-band);
+  }
+
+  .strip ::selection {
+    background: var(--on-band);
+    color: var(--band);
+  }
+
+  .wordmark {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    color: var(--on-band);
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+  }
+
+  .wordmark:hover {
+    color: var(--on-band);
+  }
+
+  .strip-link {
+    color: var(--on-band);
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .strip-link:hover {
+    color: var(--on-band);
+    text-decoration: underline;
+  }
+
+  /* Tabs under the strip; the current page is underlined. */
+  .tabs {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .tabs a {
+    display: block;
+    padding: 0.85rem 0 0.7rem;
+    border-bottom: 3px solid transparent;
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .tabs a:hover {
+    border-bottom-color: var(--line);
+    color: var(--ink);
+  }
+
+  .tabs a[aria-current='page'] {
+    border-bottom-color: var(--accent);
+  }
+
+  @media (max-width: 760px) {
+    .tabs a {
+      padding: 0.6rem 0 0.45rem;
+    }
+  }
+
+  .panel {
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+  }
+
+  .panel :where(a:not(.btn)) {
+    color: var(--accent);
+  }
+
+  .figures {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Buttons: flat, nearly square, with a darker lower edge like a key you press. */
+  .btn {
+    display: inline-flex;
+    min-height: 2.875rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border: 0;
+    border-radius: 4px;
+    padding: 0 1.4rem;
+    font-weight: 650;
+    text-decoration: none;
+    transition:
+      background-color 140ms ease-out,
+      color 140ms ease-out;
+    cursor: pointer;
+  }
+
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: inset 0 -3px 0 var(--accent-strong);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-strong);
+    color: var(--on-accent);
+  }
+
+  /* The account action on the violet strip. */
+  .btn-light {
+    background: var(--on-band);
+    color: var(--band);
+    box-shadow: inset 0 -3px 0 var(--band-muted);
+  }
+
+  .btn-light:hover:not(:disabled) {
+    background: #f1eafb;
+    color: var(--band);
+  }
+
+  .btn-quiet {
+    background: var(--panel);
+    color: var(--accent);
+    box-shadow:
+      inset 0 0 0 1px var(--accent),
+      inset 0 -3px 0 var(--accent);
+  }
+
+  .btn-quiet:hover:not(:disabled) {
+    background: var(--tint);
+    color: var(--accent-strong);
+  }
+
+  .btn-danger {
+    background: var(--panel);
+    color: var(--alarm);
+    box-shadow:
+      inset 0 0 0 1px var(--alarm),
+      inset 0 -3px 0 var(--alarm);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: var(--alarm-panel);
+  }
+
+  .field {
+    width: 100%;
+    min-height: 2.75rem;
+    border: 1px solid var(--steel);
+    border-radius: 3px;
+    background: var(--panel);
+    color: var(--ink);
+    padding: 0.45rem 0.7rem;
+  }
+
+  .field:hover {
+    border-color: var(--accent);
+  }
+
+  .field::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+
+  /* The emergency warning: the only red that isn't an error. */
+  .warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    border: 1px solid var(--alarm-line);
+    border-radius: 4px;
+    background: var(--alarm-panel);
+    padding: 1rem 1.2rem;
+  }
+
+  /* One word of the 12-word phrase. */
+  .word-chip {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: var(--panel);
+    padding: 0.45rem 0.7rem;
+    font-family: var(--font-mono);
+  }
+
+  .word-chip > small {
+    min-width: 1.4em;
+    color: var(--muted);
+    font-size: 0.75rem;
+    text-align: right;
+  }
+
+  /* One option of a radio group, drawn as a selectable box. The input stays focusable. */
+  .choice {
+    display: flex;
+    cursor: pointer;
+    align-items: flex-start;
+    gap: 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel);
+    padding: 0.85rem 1rem;
+    transition: border-color 140ms ease-out;
+  }
+
+  .choice:hover {
+    border-color: var(--steel);
+  }
+
+  .choice:has(input[type='radio']:checked) {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .choice:has(input[type='radio']:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .choice-dot {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 1.15rem;
+    height: 1.15rem;
+    margin-top: 0.25rem;
+    border: 1.5px solid var(--steel);
+    border-radius: 999px;
+  }
+
+  .choice:has(input[type='radio']:checked) .choice-dot {
+    border-color: var(--accent);
+  }
+
+  .choice:has(input[type='radio']:checked) .choice-dot::after {
+    content: '';
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+
+  /* The waiting light on the payment return page. */
+  .wait-lamp {
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 999px;
+    background: var(--accent);
+    animation: lamp 1.6s ease-in-out infinite;
+  }
+
+  @keyframes lamp {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  .prose-legal h2 {
+    margin-top: 2.25rem;
+    font-size: 1.375rem;
+  }
+
+  .prose-legal p,
+  .prose-legal li {
+    margin-top: 0.75rem;
+    max-width: 70ch;
+  }
+
+  .prose-legal ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+
+  .placeholder {
+    border-radius: 3px;
+    background: var(--tint);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    color: var(--ink);
+    padding: 0 0.3em;
+    font-weight: 700;
+  }
+}
+
+/* ALTCHA widget, themed from the palette. */
+altcha-widget {
+  --altcha-color-base: var(--panel);
+  --altcha-color-border: var(--line);
+  --altcha-color-text: var(--ink);
+  --altcha-color-border-focus: var(--accent);
+  --altcha-color-error-text: var(--alarm);
+  --altcha-color-footer-bg: var(--tint);
+  --altcha-border-radius: 4px;
+  --altcha-max-width: 100%;
+}

@@ -1,0 +1,51 @@
+# Emergency numbers. Calls to these are always refused, and the dialer says the service is not
+# for emergency calls. One number per line; text after "#" is a comment.
+#
+# A number is refused when the digits typed match an entry, or when the national part of the
+# parsed number does (so "999", "+44 999" and "0044 999" are all caught). Real subscriber numbers
+# are never this short, so one global list is safe for every country. Add any your users need.
+
+112     # EU, GSM standard, and many others
+911     # North America, Mexico, Argentina, Philippines, and others
+933     # US/Canada E911 address test line (uses emergency routing)
+999     # UK, Ireland, Hong Kong, Malaysia, Singapore, Bangladesh, Kenya, and others
+000     # Australia
+111     # New Zealand
+110     # Police: Germany, Japan, China, Taiwan, Iran, Indonesia, Turkey
+119     # Fire/ambulance: Japan, Korea, China, Taiwan
+118     # Japan coast guard
+113     # Indonesia, Vietnam police
+114     # Vietnam fire
+115     # Vietnam ambulance, Pakistan
+117     # Switzerland police
+120     # China ambulance
+122     # Egypt police, China traffic police
+123     # Egypt ambulance, Colombia
+180     # Egypt fire
+144     # Switzerland, Austria ambulance
+155     # Turkey police
+156     # Turkey gendarmerie
+191     # Thailand police
+199     # Thailand fire, Nigeria
+1669    # Thailand ambulance
+100     # India, Greece, Israel police
+101     # India fire, Israel ambulance, Russia fire
+102     # India ambulance, Israel fire, Russia police
+103     # Russia ambulance
+104     # Russia gas emergency
+106     # Australia text relay emergency
+107     # Argentina ambulance
+108     # India ambulance
+15      # France SAMU, Pakistan police
+16      # Pakistan fire
+17      # France police
+18      # France fire
+190     # Brazil police
+192     # Brazil ambulance
+193     # Brazil fire
+995     # Singapore ambulance/fire
+997     # Saudi Arabia, UAE ambulance
+998     # Saudi Arabia, UAE fire
+1122    # Pakistan rescue
+10111   # South Africa police
+10177   # South Africa ambulance

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+pnpm-lock.yaml
+.claude/
+apps/api/drizzle/
+*.md
+LICENSE
+.impeccable/

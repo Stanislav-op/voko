@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgres://test:test@localhost:5432/test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Known vulnerabilities in what ships (the API and the web bundle).
+      - run: pnpm audit --prod --audit-level moderate
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  stack:
+    name: Images and privacy check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Throwaway settings
+        run: |
+          {
+            echo NODE_ENV=production
+            echo DOMAIN=localhost
+            echo PUBLIC_ORIGINS=https://localhost
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
+            echo "DB_OWNER_PASSWORD=$(openssl rand -hex 16)"
+            echo "DB_API_PASSWORD=$(openssl rand -hex 16)"
+            echo "SERVER_PEPPER=$(openssl rand -base64 32)"
+          } > .env
+      - run: docker compose --profile onion build
+      - run: docker compose up -d --wait
+      # The onion's generated Tor configuration, proof-of-work module included.
+      - run: docker compose --profile onion run --rm tor --verify-config
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e https://localhost
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v

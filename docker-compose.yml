@@ -1,0 +1,185 @@
+# The whole service on one host. Settings come from .env (see .env.example).
+# Run exactly one api instance: rate limits and anti-bot state live in its memory.
+
+# Container logs stay small and are rotated: no service keeps a long history on disk.
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: '3'
+
+# No service runs as root, has Linux capabilities or can gain any (through setuid programs).
+x-locked: &locked
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+# Memory and process limits (below) keep one runaway service from taking down the whole host.
+
+x-api-image: &api-image
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+
+services:
+  postgres:
+    <<: *locked
+    image: postgres:16-alpine
+    # The image's own user: its setup then needs no root.
+    user: '70:70'
+    # A failing statement's text and details (which can hold values) are never written to the log.
+    command: ['postgres', '-c', 'log_min_error_statement=panic', '-c', 'log_error_verbosity=terse']
+    mem_limit: 1g
+    pids_limit: 300
+    read_only: true
+    tmpfs: [/tmp, /var/run/postgresql]
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      # Read once, when the database is created (deploy/postgres/roles.sh).
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?Set DB_OWNER_PASSWORD in .env}
+      DB_API_PASSWORD: ${DB_API_PASSWORD:?Set DB_API_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres:/docker-entrypoint-initdb.d:ro
+    networks: [db]
+    healthcheck:
+      # Over TCP: while it sets up a new database, Postgres listens on its socket only.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'voko_api', '-d', 'app']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  # Applies database migrations, then exits. The only service with the login that owns the tables.
+  migrate:
+    <<: [*locked, *api-image]
+    command: ['node', 'src/db/migrate.ts']
+    read_only: true
+    mem_limit: 256m
+    environment:
+      DATABASE_URL: postgres://voko_owner:${DB_OWNER_PASSWORD}@postgres:5432/app
+    networks: [db]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
+  api:
+    <<: [*locked, *api-image]
+    read_only: true
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      API_PORT: '3000'
+      # This login can only read and write rows.
+      DATABASE_URL: postgres://voko_api:${DB_API_PASSWORD}@postgres:5432/app
+      # .env holds the database's other passwords too: keep them out of this container.
+      POSTGRES_PASSWORD: ''
+      DB_OWNER_PASSWORD: ''
+    mem_limit: 768m
+    pids_limit: 200
+    # default: the Internet (carrier and payment APIs) and Caddy.
+    networks: [default, db]
+    depends_on:
+      # When an update replaces Postgres, the API stops first, so it bills live calls while the
+      # database is still there.
+      postgres:
+        condition: service_healthy
+        restart: true
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *logging
+    # Live calls exist only in memory; on stop the API ends and bills them first.
+    stop_grace_period: 30s
+
+  web:
+    <<: *locked
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 128m
+    pids_limit: 100
+    # Static files only: no Internet, and only Caddy reaches it.
+    networks: [web]
+    restart: unless-stopped
+    logging: *logging
+
+  caddy:
+    <<: *locked
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    # It parses everything that comes from the Internet: not root, no capabilities, and nothing in
+    # the image can be changed.
+    user: '65534:65534'
+    read_only: true
+    tmpfs: [/tmp]
+    sysctls:
+      # Lets it listen on ports 80 and 443 without root.
+      net.ipv4.ip_unprivileged_port_start: 0
+    mem_limit: 512m
+    pids_limit: 200
+    networks: [default, web, tor]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+      REDIRECT_DOMAINS: ${REDIRECT_DOMAINS:-}
+      ONION_ADDRESS: ${ONION_ADDRESS:-}
+      CSP_CONNECT_SRC: ${CSP_CONNECT_SRC:-wss://rtc.telnyx.com}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+    restart: unless-stopped
+    logging: *logging
+
+  # Optional onion site: docker compose --profile onion up -d
+  tor:
+    <<: *locked
+    profiles: [onion]
+    build:
+      context: deploy/tor
+      # Every --build installs the newest tor: its security fixes come between our releases.
+      pull: true
+      no_cache: true
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 256m
+    pids_limit: 100
+    # Its own network with Caddy: it can't reach the API or the web container directly.
+    networks: [tor]
+    volumes:
+      - tor_keys:/var/lib/tor/hidden_service
+      - tor_data:/var/lib/tor/data
+    depends_on:
+      caddy:
+        condition: service_started
+        restart: true
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  # Only the API and the migrations reach the database, and the database reaches nothing else.
+  db:
+    internal: true
+  web:
+    internal: true
+  tor:
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+  tor_keys:
+  tor_data:

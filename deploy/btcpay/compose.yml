@@ -1,0 +1,16 @@
+# BTCPay Server on the same server, behind Caddy ("BTCPay Server on this server" in
+# SELF_HOSTING.md). Turn on with COMPOSE_FILE=docker-compose.yml:deploy/btcpay/compose.yml in .env.
+services:
+  caddy:
+    environment:
+      BTCPAY_DOMAIN: ${BTCPAY_DOMAIN:?Set BTCPAY_DOMAIN in .env}
+    volumes:
+      - ./deploy/btcpay/site.caddy:/etc/caddy/sites/btcpay.caddy:ro
+    networks: [default, btcpay]
+
+networks:
+  # Only Caddy and BTCPay's web server are on it. Created once by hand, so neither project's
+  # "down" removes it.
+  btcpay:
+    name: btcpay_proxy
+    external: true

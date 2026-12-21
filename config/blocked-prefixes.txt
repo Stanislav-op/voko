@@ -1,0 +1,73 @@
+# Blocked destination prefixes: digits after the "+". Calls to any number starting with one of
+# these are refused before anything is dialed. One prefix per line; text after "#" is a comment.
+#
+# The defaults cover premium-rate and revenue-sharing ranges in large markets, satellite and
+# international networks, and destinations widely reported for International Revenue Share
+# Fraud (IRSF) with little legitimate consumer traffic. Review them for your users: removing a
+# line unblocks it. Your carrier's own allowed-destinations list is a second line of defence.
+#
+# Premium-rate, shared-cost, personal, pager, voicemail and non-geographic (UAN) numbers are also
+# refused in every country by their number type (UK 03 numbers, which cost a normal call, excepted),
+# and so is any destination the carrier charges more than MAX_COST_PER_MIN_USD for.
+
+# --- Satellite and international networks (ITU shared codes): expensive and common IRSF targets
+870     # Inmarsat
+881     # Global Mobile Satellite System (Iridium, Globalstar, Thuraya, ...)
+882     # International Networks
+883     # International Networks
+878     # Universal Personal Telecommunications (personal numbers)
+888     # UN OCHA telecommunications for disaster relief
+979     # International Premium Rate Service
+808     # International Shared Cost Service
+800     # Universal International Freephone (not callable from abroad as a normal call)
+
+# --- Premium-rate and revenue-sharing ranges
+1900    # United States / Canada: 1-900 premium rate
+449     # United Kingdom: 09 premium rate
+4487    # United Kingdom: 087 service numbers (revenue sharing)
+4484    # United Kingdom: 084 service numbers (revenue sharing)
+4470    # United Kingdom: 070 personal numbers (frequent fraud)
+49900   # Germany: 0900 premium rate
+49137   # Germany: 0137 televoting
+3389    # France: 089 premium rate
+34803   # Spain: 803 premium rate
+34806   # Spain: 806 premium rate
+34807   # Spain: 807 premium rate
+34905   # Spain: 905 televoting
+39899   # Italy: 899 premium rate
+3190    # Netherlands: 090x premium rate
+3290    # Belgium: 090x premium rate
+4190    # Switzerland: 090x premium rate
+4390    # Austria: 090x premium rate
+4393    # Austria: 093x premium rate
+4870    # Poland: 70x premium rate
+7809    # Russia: 8-809 premium rate
+6119    # Australia: 19xx premium rate
+
+# --- Remote territories and small networks widely reported for IRSF
+247     # Ascension Island
+290     # Saint Helena, Tristan da Cunha
+500     # Falkland Islands
+672     # Australian External Territories (Norfolk Island, Antarctic bases)
+674     # Nauru
+677     # Solomon Islands
+678     # Vanuatu
+682     # Cook Islands
+683     # Niue
+686     # Kiribati
+688     # Tuvalu
+690     # Tokelau
+691     # Micronesia
+692     # Marshall Islands
+
+# --- Often blocked by carriers, but left open here because many people call family there.
+#     Uncomment to block, or watch them closely:
+# 53    # Cuba
+# 252   # Somalia
+# 224   # Guinea
+# 231   # Liberia
+# 232   # Sierra Leone
+# 1876  # Jamaica ("one-ring" scams use it)
+# 1809  # Dominican Republic
+# 1829  # Dominican Republic
+# 1849  # Dominican Republic

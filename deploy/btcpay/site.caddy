@@ -1,0 +1,12 @@
+# BTCPay Server on this server. It trusts any X-Forwarded-* headers, so nothing but this proxy may
+# reach it.
+{$BTCPAY_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=63072000"
+		# A payment page has no business in search results.
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+		-Via
+	}
+	reverse_proxy btcpayserver:49392
+}

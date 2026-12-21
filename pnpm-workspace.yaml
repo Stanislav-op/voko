@@ -1,0 +1,18 @@
+packages:
+  - apps/*
+  - packages/*
+minimumReleaseAge: 10080
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  - undici-types@6.21.0
+blockExoticSubdeps: true
+# No dependency runs install scripts (pnpm's default); esbuild's only checks its binary.
+ignoredBuiltDependencies:
+  - esbuild
+overrides:
+  uuid@<11.1.1: ^11.1.1
+  cross-spawn: ^7.1.1
+  minimatch@11: ^11.0.10
+auditConfig:
+  ignoreGhsas:
+    - GHSA-67mh-4wv8-2f99

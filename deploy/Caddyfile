@@ -1,0 +1,76 @@
+# Edge server: TLS, security headers and routing. No access logs.
+{
+	admin off
+	# Caddy logs a failed request (502 while the API restarts, for example) with the client's
+	# address, URL and headers. Drop those loggers: nothing about visitors is written anywhere.
+	log default {
+		exclude http.log.error http.handlers.reverse_proxy
+	}
+	# A client sending its request a byte at a time can't hold a connection open for long.
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+		}
+	}
+}
+
+(headers) {
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' {$CSP_CONNECT_SRC:wss://rtc.telnyx.com}; media-src 'self' blob:; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		Permissions-Policy "microphone=(self), camera=(), geolocation=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+	}
+	# Removals on their own lines: a removal defers its whole block until the response is written,
+	# which would leave Caddy's own error pages (a 502 while the API restarts) without the headers
+	# above. Via is added by reverse_proxy.
+	header -Server
+	header -Via
+}
+
+(app) {
+	handle /api/* {
+		# Only the public price data is compressed: compressing personal answers could let their
+		# size give them away (BREACH).
+		@public path /api/rates /api/rates/countries /api/config
+		encode @public zstd gzip
+		reverse_proxy api:3000
+	}
+	handle {
+		reverse_proxy web:8080
+	}
+}
+
+# REDIRECT_DOMAINS (optional), such as www.example.org, send visitors to DOMAIN.
+{$DOMAIN} {$REDIRECT_DOMAINS} {
+	@other not host {$DOMAIN}
+	redir @other https://{$DOMAIN}{uri} permanent
+	import headers
+	header Strict-Transport-Security "max-age=63072000"
+	# ONION_ADDRESS (optional): Tor Browser and Brave then offer visitors the onion site.
+	@onion expression `"{$ONION_ADDRESS}" != ""`
+	# Always the start page: it says what the onion site is for.
+	header @onion Onion-Location "http://{$ONION_ADDRESS}/"
+	request_header -X-Onion-Request
+	import app
+}
+
+# The onion site. Tor forwards here; the port is never published. Plain HTTP (Tor encrypts it),
+# so no HSTS.
+http://:8081 {
+	import headers
+	request_header X-Onion-Request 1
+	import app
+}
+
+# Other sites on this server, such as BTCPay Server (deploy/btcpay/compose.yml adds its file).
+import sites/*.caddy
+
+# Any other host name, over http or https: close the connection without an answer.
+http://, https:// {
+	import headers
+	abort
+}

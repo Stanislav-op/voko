@@ -1,0 +1,9 @@
+# A BTCPay Server (btcpayserver-docker) fragment: puts its web server on the network that this
+# app's Caddy proxies through.
+services:
+  btcpayserver:
+    networks: [default, btcpay_proxy]
+
+networks:
+  btcpay_proxy:
+    external: true
