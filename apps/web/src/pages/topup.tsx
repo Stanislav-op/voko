@@ -28,7 +28,6 @@ function parseAmount(text: string, min: number, max: number): Amount {
   return { micros, error: null };
 }
 
-/** The limit this top-up leads to, said plainly before paying. */
 function LimitAfter({
   account,
   rules,

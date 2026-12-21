@@ -1,7 +1,5 @@
-// Points the Telnyx Call Control application's webhooks at a temporary development address, so
-// the carrier's call events reach this machine. Reads TELNYX_API_KEY and TELNYX_CALL_CONTROL_APP_ID
-// from the environment. It only replaces a blank or temporary (trycloudflare.com) address, never a
-// real server's.
+// Points the Call Control app's webhooks at a temporary dev address. Only replaces a blank or
+// trycloudflare.com address, never a real server's.
 // https://developers.telnyx.com/api-reference/call-control-applications/update-a-call-control-application
 const base = process.argv[2];
 const id = process.env.TELNYX_CALL_CONTROL_APP_ID;

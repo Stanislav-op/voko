@@ -5,7 +5,7 @@ import { connectDatabase, type Database } from './client.ts';
 const MIGRATIONS = fileURLToPath(new URL('../../drizzle', import.meta.url));
 const LOCK_KEY = 861_204_117; // arbitrary, shared by every process that migrates this database
 
-/** Applies pending migrations. An advisory lock keeps two processes from migrating at once. */
+/** An advisory lock keeps two processes from migrating at once. */
 export async function runMigrations({ db, pool }: Database): Promise<void> {
   const client = await pool.connect();
   try {
@@ -17,7 +17,7 @@ export async function runMigrations({ db, pool }: Database): Promise<void> {
   }
 }
 
-/** Waits up to 30 s for a database that is still starting (after a reboot, or `docker compose up`). */
+/** Waits up to 30 s for a database that's still starting. */
 async function reachable({ pool }: Database, where: string): Promise<boolean> {
   for (let second = 0; second <= 30; second += 1) {
     try {
@@ -37,8 +37,7 @@ async function reachable({ pool }: Database, where: string): Promise<boolean> {
   return false;
 }
 
-// `node src/db/migrate.ts`, before the API starts, with a login that may change the schema. The
-// API's own login can only read and write rows.
+// Run before the API starts, with the login that may change the schema.
 if (import.meta.main) {
   const url = process.env.DATABASE_URL;
   if (!url) {

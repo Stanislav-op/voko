@@ -2,10 +2,7 @@ import screen from '../assets/phone.webp';
 
 const button = 'absolute w-[1.1cqw] bg-[#2b2533]';
 
-/**
- * A screenshot of the dialer inside a drawn phone. Sizes are in cqw (hundredths of the phone's
- * width) so it scales as one piece; beside the text it shrinks to fit short laptop screens.
- */
+/** Sizes in cqw (hundredths of the phone's width), so it scales as one piece. */
 export function Phone() {
   return (
     <figure className="@container relative isolate mx-auto w-[15.5rem] sm:w-[17.5rem] md:w-[clamp(12.5rem,calc((100svh_-_11rem)*0.4638),18.5rem)]">

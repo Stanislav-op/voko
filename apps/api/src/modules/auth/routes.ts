@@ -38,10 +38,8 @@ function checkedPhrase(raw: string): string {
 
 export function registerAuthRoutes(app: FastifyInstance, { db, config, altcha, calls }: AuthDeps): void {
   const buckets = createBucketKeys();
-  // Counted only once the proof of work has been checked (preValidation runs first), so requests
-  // without a solved challenge can't use up an allowance. Onion visitors all arrive from the Tor
-  // daemon and would share one bucket, which one of them could use up for everyone, so they aren't
-  // counted: Tor's proof-of-work defence handles floods, and every attempt needs a solved challenge.
+  // Counted only after the proof of work is checked, so unsolved requests can't use up an allowance.
+  // Onion visitors all share Tor's address, so they aren't counted; Tor's own defence handles floods.
   const onion = (_request: unknown, key: string): boolean => buckets.isOnion(key);
   const limit = (max: number, timeWindow: string) => ({
     rateLimit: {

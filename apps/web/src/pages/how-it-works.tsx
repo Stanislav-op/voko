@@ -15,7 +15,7 @@ const SAMPLE =
 const pick = () => SAMPLE[Math.floor(Math.random() * SAMPLE.length)] ?? 'ocean';
 const twelve = () => SAMPLE.toSorted(() => Math.random() - 0.5).slice(0, 12);
 
-/** An example passphrase that shuffles once, like the browser making one, when it comes into view. */
+/** Shuffles once when it comes into view, like the browser making one. */
 function ExamplePhrase() {
   const [words, setWords] = useState(twelve);
   const ref = useRef<HTMLOListElement>(null);

@@ -1,6 +1,5 @@
 import { EyeOffIcon } from './icons.tsx';
 
-/** The VPN recommendation that login and signup ask people to confirm. */
 export function VpnNotice({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
   return (
     <div className="grid gap-4 rounded border border-line bg-tint p-5">

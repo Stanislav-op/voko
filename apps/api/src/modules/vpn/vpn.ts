@@ -7,7 +7,7 @@ import { requireSession } from '../../http/session.ts';
 const RANGE = /^([0-9a-f:.]+)(?:\/(\d{1,3}))?$/i;
 const MAX_LIST_CHARS = 20_000_000;
 
-/** A valid address or CIDR range, or null. Ranges wider than /8 (IPv4) or /16 (IPv6) are ignored. */
+/** Ranges wider than /8 (IPv4) or /16 (IPv6) are ignored. */
 function toRange(text: string): { address: string; prefix: number; type: 'ipv4' | 'ipv6' } | null {
   const match = RANGE.exec(text.trim());
   if (!match?.[1]) return null;
@@ -19,10 +19,7 @@ function toRange(text: string): { address: string; prefix: number; type: 'ipv4' 
   return { address: match[1], prefix, type: version === 4 ? 'ipv4' : 'ipv6' };
 }
 
-/**
- * Every address or range in a list: one per line (text after # or ; is a comment), or any string
- * value in a JSON document, such as a VPN provider's server list.
- */
+/** One address or range per line (# or ; starts a comment), or any string in a JSON document. */
 export function parseRanges(text: string): string[] {
   const found: string[] = [];
   const add = (value: string): void => {
@@ -46,14 +43,11 @@ export function parseRanges(text: string): string[] {
   return found;
 }
 
-/**
- * Whether an address belongs to a known VPN or data centre, from public lists downloaded by the
- * server. Visitors' addresses are only compared in memory: never stored, logged or sent anywhere.
- */
+/** Visitors' addresses are only compared in memory: never stored, logged or sent anywhere. */
 export function createVpnCheck(urls: readonly string[], fetcher: typeof fetch = fetch) {
   let list: BlockList | null = null;
   return {
-    /** Downloads the lists again; keeps the old ones if none could be read. */
+    /** Keeps the old lists if none could be read. */
     async refresh(): Promise<{ ranges: number; failed: number }> {
       const results = await Promise.allSettled(
         urls.map(async (url) => {
@@ -76,7 +70,7 @@ export function createVpnCheck(urls: readonly string[], fetcher: typeof fetch = 
       }
       return { ranges: ranges.length, failed };
     },
-    /** True or false, or null before any list has loaded. */
+    /** null before any list has loaded. */
     isVpn(ip: string): boolean | null {
       if (!list) return null;
       const address = ip.startsWith('::ffff:') && isIP(ip.slice(7)) === 4 ? ip.slice(7) : ip;
@@ -90,8 +84,7 @@ export function createVpnCheck(urls: readonly string[], fetcher: typeof fetch = 
 export type VpnCheck = ReturnType<typeof createVpnCheck>;
 
 export function registerVpnRoutes(app: FastifyInstance, { db, vpn }: { db: Db; vpn: VpnCheck }): void {
-  // Logged-in visitors only, so it isn't a free "am I on a VPN?" service. Onion visitors all
-  // arrive from the Tor daemon: there's nothing to check.
+  // Logged-in visitors only, so it isn't a free VPN checker. Onion visitors all come from Tor.
   app.get('/api/vpn', { preHandler: requireSession(db) }, (request, reply) =>
     reply.send({ vpn: request.headers[ONION_HEADER] === '1' ? null : vpn.isVpn(request.ip) }),
   );

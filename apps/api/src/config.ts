@@ -29,10 +29,8 @@ const list = (value: string): string[] =>
 
 export type TrustProxy = boolean | string[] | ((address: string, hop: number) => boolean);
 
-// Fastify's trustProxy: a hop count, true/false, or a list of trusted proxy addresses/CIDRs.
-// A hop count N trusts the N proxies nearest to us (with the bundled Caddy that is 1). Anything
-// else is refused: a value that trusts nobody puts every visitor behind the proxy in one
-// rate-limit bucket, so one person could lock everyone out.
+// Fastify's trustProxy: a hop count (1 with the bundled Caddy), true/false, or proxy addresses.
+// A value that trusts nobody would put every visitor in one rate-limit bucket.
 const PROXY_RANGES = new Set(['loopback', 'linklocal', 'uniquelocal']);
 const proxyAddress = (item: string): boolean => {
   const [address = '', bits, ...rest] = item.split('/');
@@ -100,11 +98,11 @@ const baseSchema = z.object({
   RATE_LIMIT_LOGIN_PER_15MIN: z.coerce.number().int().min(1).default(20),
   RATE_LIMIT_TOPUPS_PER_HOUR: z.coerce.number().int().min(1).default(20),
 
-  // Call limits. Nothing about past calls is kept, so there are no hourly or daily counts.
+  // Call limits
   MAX_CONCURRENT_CALLS: z.coerce.number().int().min(1).max(10).default(1),
   RATE_LIMIT_CALLS_PER_MIN: z.coerce.number().int().min(1).default(10),
 
-  // Daily spending caps for card-funded accounts (cards can be charged back; crypto has no cap)
+  // Daily caps for card-funded accounts (cards can be charged back)
   CAP_CARD_USD: usd('15'),
   CAP_CARD_NEW_USD: usd('5'),
   CARD_RISK_DAYS: z.coerce.number().int().min(0).max(365).default(120),
@@ -158,8 +156,7 @@ const baseSchema = z.object({
   MIN_PRICE_PER_MIN_USD: usd('0.02'),
   PRICE_STEP_USD: usd('0.01'),
   CARRIER_FIXED_COST_PER_MIN_USD: usd('0.006'),
-  // Destinations the carrier charges more than this for (per minute, per-call fees included) are
-  // refused: a deck mistake or a fraud target, rarely a call worth selling.
+  // Refused above this per minute (per-call fees included): a deck mistake or a fraud target.
   MAX_COST_PER_MIN_USD: usd('1.00'),
   BILLING_MIN_SECS: seconds(60),
   BILLING_INCREMENT_SECS: seconds(60),
@@ -195,8 +192,7 @@ const baseSchema = z.object({
   BACKUP_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).optional(),
   // Where users can get the source code of the version you run (the AGPL requires offering it).
   SOURCE_URL: z.url({ protocol: /^https?$/ }).optional(),
-  // Public lists of VPN and data-centre addresses, downloaded daily, to warn logged-in visitors
-  // who don't seem to use a VPN. Empty turns the warning off.
+  // VPN and data-centre address lists, downloaded daily, for the no-VPN warning. Empty turns it off.
   VPN_LISTS: z
     .string()
     .default(
@@ -211,7 +207,6 @@ const baseSchema = z.object({
   EMERGENCY_NUMBERS_FILE: z.string().default(repoFile('config/emergency-numbers.txt')),
 });
 
-// Checks that need more than one setting at a time.
 const schema = baseSchema.superRefine((c, ctx) => {
   const need = (enabled: boolean, keys: Array<keyof typeof c>, flag: string) => {
     if (!enabled) return;
@@ -244,7 +239,7 @@ const schema = baseSchema.superRefine((c, ctx) => {
       });
   }
   if (c.NODE_ENV === 'production') {
-    // Plain http only for an onion address: anywhere else it would send the 12 words in the clear.
+    // Plain http only for onion: anywhere else it would send the passphrase in the clear.
     const plain = c.PUBLIC_ORIGINS.filter((origin) => /^http:/.test(origin) && !/\.onion$/.test(origin));
     if (plain.length) {
       ctx.addIssue({
@@ -283,10 +278,7 @@ export class ConfigError extends Error {
   override name = 'ConfigError';
 }
 
-/**
- * Reads and validates the environment. A setting left empty (`NAME=`) counts as unset. Fails with
- * one message listing every problem.
- */
+/** Reads and validates the environment; an empty setting (`NAME=`) counts as unset. */
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const result = schema.safeParse(
     Object.fromEntries(Object.entries(env).filter(([, value]) => value !== '')),

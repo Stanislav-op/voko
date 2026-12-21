@@ -1,18 +1,18 @@
 # The whole service on one host. Settings come from .env (see .env.example).
 # Run exactly one api instance: rate limits and anti-bot state live in its memory.
 
-# Container logs stay small and are rotated: no service keeps a long history on disk.
+# Small, rotated container logs.
 x-logging: &logging
   driver: local
   options:
     max-size: 10m
     max-file: '3'
 
-# No service runs as root, has Linux capabilities or can gain any (through setuid programs).
+# No root, no Linux capabilities, no gaining any through setuid programs.
 x-locked: &locked
   cap_drop: [ALL]
   security_opt: ['no-new-privileges:true']
-# Memory and process limits (below) keep one runaway service from taking down the whole host.
+# Memory and process limits keep one runaway service from taking down the host.
 
 x-api-image: &api-image
   build:
@@ -25,7 +25,7 @@ services:
     image: postgres:16-alpine
     # The image's own user: its setup then needs no root.
     user: '70:70'
-    # A failing statement's text and details (which can hold values) are never written to the log.
+    # Never log failing statements or their details (they can hold values).
     command: ['postgres', '-c', 'log_min_error_statement=panic', '-c', 'log_error_verbosity=terse']
     mem_limit: 1g
     pids_limit: 300
@@ -83,8 +83,7 @@ services:
     # default: the Internet (carrier and payment APIs) and Caddy.
     networks: [default, db]
     depends_on:
-      # When an update replaces Postgres, the API stops first, so it bills live calls while the
-      # database is still there.
+      # The API stops before Postgres, so it can bill live calls on the way down.
       postgres:
         condition: service_healthy
         restart: true
@@ -92,7 +91,6 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
     logging: *logging
-    # Live calls exist only in memory; on stop the API ends and bills them first.
     stop_grace_period: 30s
 
   web:
@@ -112,8 +110,7 @@ services:
   caddy:
     <<: *locked
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
-    # It parses everything that comes from the Internet: not root, no capabilities, and nothing in
-    # the image can be changed.
+    # Parses everything from the Internet: not root, no capabilities, read-only image.
     user: '65534:65534'
     read_only: true
     tmpfs: [/tmp]
@@ -150,7 +147,7 @@ services:
     profiles: [onion]
     build:
       context: deploy/tor
-      # Every --build installs the newest tor: its security fixes come between our releases.
+      # Newest tor on every --build.
       pull: true
       no_cache: true
     read_only: true

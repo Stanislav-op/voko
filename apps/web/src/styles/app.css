@@ -2,12 +2,7 @@
 @import '@fontsource-variable/atkinson-hyperlegible-mono/wght.css';
 @import 'tailwindcss';
 
-/*
- * A plain nonprofit web page: a violet strip with the name, tabs on white, short ruled sections,
- * ruled boxes for work. Light only. Green for credit, red only for emergencies and
- * errors. Source Sans 3 for text; Atkinson Hyperlegible Mono keeps the 12 words and numbers
- * easy to tell apart.
- */
+/* Light only. Green for credit; red only for emergencies and errors. */
 
 :root {
   color-scheme: light;
@@ -325,7 +320,7 @@
     padding: 1rem 1.2rem;
   }
 
-  /* One word of the 12-word phrase. */
+  /* One word of the passphrase. */
   .word-chip {
     display: flex;
     align-items: baseline;

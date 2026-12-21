@@ -4,9 +4,8 @@ export interface Quote {
   e164: string;
   country: string | null;
   description: string;
-  /** Country of the number the call goes out from (priced by it), when the caller can pick one. */
+  /** Country the call goes out from, when the caller can pick one. */
   from: string | null;
-  /** What it costs from each country the caller can pick, cheapest first. */
   fromPrices: Array<{ from: string; priceMicrosPerMin: number }>;
   priceMicrosPerMin: number;
   minSecs: number;
@@ -14,13 +13,12 @@ export interface Quote {
   balanceMicros: number;
   availableMicros: number;
   maxSecs: number;
-  /** Why this number can't be called now, or null. */
   reason: string | null;
 }
 
 export interface StartedCall {
   id: string;
-  /** A fresh login for the browser, or null when the prepared one is used. */
+  /** null when the prepared login is used. */
   token: string | null;
   answerCode: string;
   e164: string;
@@ -47,7 +45,6 @@ export interface CallRecord {
 export const isOver = (status: CallStatus): boolean =>
   status === 'completed' || status === 'failed' || status === 'cancelled';
 
-/** The emoji flag for a country code ("GB" → 🇬🇧). */
 export const flag = (country: string): string =>
   String.fromCodePoint(...[...country.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
 
@@ -61,14 +58,13 @@ export function lengthWords(secs: number): string {
   return secs >= 60 ? `${Math.floor(secs / 60)} min` : `${secs} s`;
 }
 
-/** What an answered call has cost after `secs`, exactly as the server bills it. */
+/** Exactly as the server bills it. */
 export const costSoFar = (
   secs: number,
   call: Pick<StartedCall, 'priceMicrosPerMin' | 'minSecs' | 'incrementSecs'>,
 ): number =>
   callCost(secs, call.priceMicrosPerMin, { minSecs: call.minSecs, incrementSecs: call.incrementSecs });
 
-/** Why a number can't be called, in words, and where to go about it. */
 export function refusalText(reason: string): { text: string; action?: { href: string; label: string } } {
   switch (reason) {
     case 'no_topup':
@@ -93,7 +89,6 @@ export function refusalText(reason: string): { text: string; action?: { href: st
   }
 }
 
-/** A microphone error, in words. */
 export function microphoneText(error: unknown): string {
   const name = error instanceof DOMException ? error.name : '';
   if (name === 'NotAllowedError' || name === 'SecurityError') {

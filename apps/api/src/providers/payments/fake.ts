@@ -1,5 +1,4 @@
-// A payment provider for development: no checkout page and no webhooks. The payments service
-// settles its top-ups as soon as they're created. The config refuses it in production.
+// Development only: no checkout page or webhooks; top-ups settle at once.
 import { WebhookSignatureError, type PaymentProvider } from './types.ts';
 
 export function createFakePayments(): PaymentProvider {

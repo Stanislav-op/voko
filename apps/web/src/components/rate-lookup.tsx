@@ -10,7 +10,6 @@ export interface PriceRange {
 
 export interface CountryRange extends PriceRange {
   country: string;
-  /** The range from each country's numbers we call from. */
   from?: Array<PriceRange & { from: string }>;
 }
 
@@ -29,7 +28,7 @@ export function useCountryRanges(): { countries: CountryRange[] | null; failed: 
   return { countries, failed };
 }
 
-/** The visitor's country from the browser's languages ("en-GB": GB), else the US, else the first. */
+/** From the browser's languages ("en-GB": GB), else the US, else the first. */
 export function defaultCountry(countries: readonly CountryRange[]): string | null {
   const known = new Set(countries.map((c) => c.country));
   for (const tag of navigator.languages.length ? navigator.languages : [navigator.language]) {

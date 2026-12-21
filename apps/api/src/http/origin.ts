@@ -4,10 +4,8 @@ import { HttpError } from './errors.ts';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
- * Cross-site request forgery defence on top of SameSite=Strict cookies: every state-changing
- * request must come from one of our own origins. With "Referrer-Policy: no-referrer" browsers
- * may send "Origin: null" on same-origin requests, so Sec-Fetch-Site is accepted as proof too.
- * Webhooks are exempt; their signatures authenticate them.
+ * CSRF defence on top of SameSite=Strict: state changes must come from our origins. With
+ * no-referrer, browsers may send "Origin: null" same-origin, so Sec-Fetch-Site counts too.
  */
 export function registerOriginCheck(app: FastifyInstance, origins: readonly string[]): void {
   const allowed = new Set(origins);

@@ -8,7 +8,6 @@ import { RateLookup } from '../components/rate-lookup.tsx';
 import { useAuth } from '../lib/auth.tsx';
 import { onOnion, useSite } from '../lib/site.tsx';
 
-/** A ruled heading over a few lines, like the pages of a leaflet. */
 function Leaf({ title, accent = false, children }: { title: string; accent?: boolean; children: ReactNode }) {
   return (
     <div className="border-t border-line pt-5">

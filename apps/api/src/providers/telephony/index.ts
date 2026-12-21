@@ -2,7 +2,6 @@ import type { Config } from '../../config.ts';
 import { createTelnyx } from './telnyx.ts';
 import type { TelephonyProvider } from './types.ts';
 
-/** The configured carrier, or null when calls are switched off. */
 export function telephonyProvider(config: Config): TelephonyProvider | null {
   const { TELNYX_API_KEY: apiKey, TELNYX_PUBLIC_KEY: publicKey } = config;
   const { TELNYX_CREDENTIAL_CONNECTION_ID: credentialConnectionId } = config;

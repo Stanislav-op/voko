@@ -12,10 +12,7 @@ export class PepperMismatchError extends Error {
 const fingerprint = (pepper: Buffer): string =>
   createHmac('sha256', pepper).update('pepper-check').digest('hex');
 
-/**
- * Makes sure SERVER_PEPPER is the one this database was created with. A different pepper would
- * silently lock every user out of their account, so starting with one is refused.
- */
+/** A different pepper would lock everyone out, so starting with one is refused. */
 export async function verifyPepper(db: Db, pepper: Buffer): Promise<void> {
   const expected = fingerprint(pepper);
   // Only a new database takes the pepper it is given; one with accounts but no record is refused.

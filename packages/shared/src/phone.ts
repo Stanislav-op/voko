@@ -1,5 +1,4 @@
-// Phone number parsing and the emergency-number check, shared by the dialer and the API so both
-// reach the same verdict. The API always re-checks; the dialer only gives early feedback.
+// Shared by the dialer and the API. The API always re-checks; the dialer only gives early feedback.
 import {
   AsYouType,
   getCountryCallingCode,
@@ -14,7 +13,7 @@ export type DialResult =
 
 const nonDigits = /\D/g;
 
-/** Parses one line-per-number list (text after "#" is a comment) into a set of digit strings. */
+/** One number per line; "#" starts a comment. */
 export function parseNumberList(text: string): Set<string> {
   const out = new Set<string>();
   for (const raw of text.split(/\r?\n/)) {
@@ -27,9 +26,8 @@ export function parseNumberList(text: string): Set<string> {
 }
 
 /**
- * True when the input is an emergency number: the digits as typed (also after a North American
- * "1" or a star code like "*67"), or the national part of the number once parsed (so "+44 999",
- * "0044 999" and "999" with GB selected all match).
+ * Matches the digits as typed (also after "1" or a star code like "*67") and the parsed national
+ * number, so "+44 999", "0044 999" and "999" with GB all match.
  */
 export function isEmergencyNumber(
   input: string,
@@ -43,13 +41,10 @@ export function isEmergencyNumber(
   return parsed !== undefined && emergency.has(parsed.nationalNumber);
 }
 
-/**
- * Number types that cost far more than an ordinary call, or that pass part of their cost to the
- * caller: carriers price them in rows a rate deck may lack, and they are what call fraud dials.
- */
+/** Types that cost far more than a call or pass cost to the caller: what call fraud dials. */
 const COSTLY_TYPES = new Set(['PREMIUM_RATE', 'SHARED_COST', 'PERSONAL_NUMBER', 'PAGER', 'UAN', 'VOICEMAIL']);
 
-/** Validates what the user typed and returns the number in E.164, or why it can't be dialed. */
+/** E.164, or why it can't be dialed. */
 export function parseDialInput(
   input: string,
   defaultCountry: string | undefined,
@@ -82,7 +77,6 @@ export function callingCode(country: string): string | null {
 export const formatInternational = (e164: string): string =>
   parsePhoneNumberFromString(e164)?.formatInternational() ?? e164;
 
-/** The first prefix from `prefixes` that `digits` (E.164 without "+") starts with, if any. */
 export function matchPrefix(digits: string, prefixes: Set<string>): string | null {
   for (let length = Math.min(digits.length, 15); length > 0; length -= 1) {
     const candidate = digits.slice(0, length);
@@ -91,7 +85,6 @@ export function matchPrefix(digits: string, prefixes: Set<string>): string | nul
   return null;
 }
 
-/** All prefixes of `digits`, longest first, for longest-prefix rate lookups. */
 export function prefixesOf(digits: string): string[] {
   const out: string[] = [];
   for (let length = Math.min(digits.length, 15); length > 0; length -= 1) out.push(digits.slice(0, length));
@@ -100,10 +93,7 @@ export function prefixesOf(digits: string): string[] {
 
 const callingCodes = metadata.country_calling_codes as Record<string, string[]>;
 
-/**
- * Best guess at the country a rate-deck prefix belongs to, for grouping the rates page:
- * libphonenumber's reading of the leading digits, else the main country of the calling code.
- */
+/** Best guess at a deck prefix's country, for grouping the rates page. */
 export function countryForPrefix(prefix: string): string | null {
   const typing = new AsYouType();
   typing.input(`+${prefix}`);

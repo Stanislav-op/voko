@@ -1,10 +1,6 @@
 import { AlertIcon } from './icons.tsx';
 
-/**
- * Accounts need a page the browser treats as secure: the anti-bot check uses Web Crypto. Over the
- * plain-http onion address Tor Browser and Brave's Tor windows do; Onion Browser on iPhone, for
- * one, doesn't.
- */
+/** The anti-bot check needs Web Crypto, so a secure context. Onion Browser on iPhone isn't one. */
 export const accountsWork = (): boolean => window.isSecureContext;
 
 export function InsecureNotice() {

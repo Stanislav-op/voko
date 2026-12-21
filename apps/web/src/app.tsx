@@ -47,7 +47,7 @@ interface BoundaryState {
   location: string;
 }
 
-/** A page whose code can't load (an old tab after an update, a dropped connection) offers a reload. */
+/** An old tab after an update, or a dropped connection: offer a reload. */
 class LoadFailure extends Component<{ location: string; children: ReactNode }, BoundaryState> {
   override state: BoundaryState = { failed: false, location: this.props.location };
 

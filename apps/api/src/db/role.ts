@@ -2,9 +2,8 @@ import { sql } from 'drizzle-orm';
 import type { Db } from './client.ts';
 
 /**
- * What the API's database login can do beyond reading and writing rows. With any of it, a break-in
- * could leave behind a trigger, a rule, a saved setting or a server setting that quietly keeps a
- * history of logins and payments, or breaks the API, and survives a clean reinstall of the API.
+ * Rights beyond reading and writing rows. A break-in could use any of them to leave something
+ * behind (a trigger, a saved setting) that keeps a history and survives a reinstall.
  */
 export async function extraRights(db: Db): Promise<string[]> {
   const { rows } = await db.execute<Record<string, boolean | number>>(sql`

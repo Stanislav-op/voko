@@ -9,7 +9,6 @@ let dismissedFor: string | null = null;
 
 const checkVpn = () => api<{ vpn: boolean | null }>('/api/vpn').then((body) => body.vpn);
 
-/** A full-screen warning for logged-in visitors whose address isn't on a known VPN list. */
 export function VpnWarning() {
   const id = useAuth().account?.id;
   const ref = useRef<HTMLDialogElement>(null);

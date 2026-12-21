@@ -1,4 +1,4 @@
-// A small, consistent icon set: 24px grid, 1.75 stroke, round caps. Authored for this project.
+// 24px grid, 1.75 stroke, round caps.
 import type { SVGProps } from 'react';
 
 type IconProps = SVGProps<SVGSVGElement> & { title?: string };

@@ -1,5 +1,4 @@
-// The 12-word account phrase (BIP39, 128 bits of entropy). Generated in the browser; the server
-// only ever sees it to compute the account lookup, and never stores or logs it.
+// The 12-word passphrase (BIP39, 128 bits), made in the browser. The server never stores or logs it.
 import { generateMnemonic, validateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 
@@ -29,7 +28,7 @@ export function isValidPhrase(normalized: string): boolean {
   return phraseProblem(normalized) === null;
 }
 
-/** A new random 12-word phrase (uses the platform's cryptographic random generator). */
+/** Uses the platform's cryptographic random generator. */
 export function generatePhrase(): string {
   return generateMnemonic(wordlist, 128);
 }

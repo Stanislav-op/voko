@@ -1,7 +1,5 @@
-// Top-ups: open a checkout with a provider, then add to the balance what its webhooks report.
-// Every step is idempotent, because providers retry deliveries and don't guarantee their order.
-// Providers only ever see our random payment id, and a payment row is deleted soon after it's
-// credited, so nothing ties a card or a crypto payment to an account for long.
+// Top-ups. Every step is idempotent: providers retry webhooks and don't keep their order.
+// Providers see only our random payment id.
 import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../../db/client.ts';
@@ -12,7 +10,6 @@ import { AccountNotFoundError, addRevenue, changeBalance, lockAccount } from '..
 export interface TopupRequest {
   accountId: string;
   amountMicros: number;
-  /** One of PUBLIC_ORIGINS: the visitor comes back to the site they paid from. */
   origin: string;
   coin?: Coin | undefined;
 }
@@ -59,7 +56,6 @@ export async function startTopup(
 
 const FOREIGN_KEY_VIOLATION = '23503';
 
-/** The SQLSTATE of a database error, also when Drizzle wraps it. */
 function errorCode(err: unknown): unknown {
   for (let e = err; e instanceof Error; e = e.cause) {
     if ('code' in e) return e.code;
@@ -67,11 +63,7 @@ function errorCode(err: unknown): unknown {
   return undefined;
 }
 
-/**
- * What applying an event did; webhook handlers log it. "orphaned": one of our top-ups was paid
- * after its row was deleted, so nobody can be credited automatically; the money goes into the
- * daily totals as unclaimed.
- */
+/** "orphaned": paid after its row was deleted; counted as unclaimed in the daily totals. */
 export type Outcome = 'credited' | 'recorded' | 'updated' | 'duplicate' | 'ignored' | 'mismatch' | 'orphaned';
 
 type Settled = Extract<PaymentEvent, { type: 'settled' }>;
@@ -107,15 +99,14 @@ export async function applyPaymentEvent(
   }
 }
 
-/** Credits a paid checkout once. The amount must match what we asked the provider for. */
+/** Credits a paid checkout once, if the amount matches. */
 async function settle(db: Db, provider: PaymentProvider, event: Settled): Promise<Outcome> {
   const ours = and(eq(payments.provider, provider.id), eq(payments.externalId, event.externalId));
-  // Remembered for a week (webhook dedupe ids), longer than the row of a credited top-up.
+  // Dedupe ids last a week, longer than a credited top-up's row.
   const paid = { provider: provider.id, eventId: `settled:${event.externalId}` };
   return db.transaction(async (tx) => {
-    // Not ours (another app on the same store or Stripe account), or ours but its row is gone (the
-    // account was deleted, or it was paid after the retention job removed it). The provider has
-    // our money all the same: count it once in the daily totals, with nothing that says whose.
+    // Not ours (another app on the same account), or its row is gone: count the money once in the
+    // daily totals, with nothing that says whose.
     const gone = async (): Promise<Outcome> => {
       if (!event.ours) return 'ignored';
       const fresh = await tx
@@ -130,8 +121,7 @@ async function settle(db: Db, provider: PaymentProvider, event: Settled): Promis
     };
     const [found] = await tx.select({ accountId: payments.accountId }).from(payments).where(ours);
     if (!found) return gone();
-    // The account row first, then the payment: the order account deletion uses.
-    // The account (and with it the row) can be deleted meanwhile.
+    // Account row first, then the payment: the lock order account deletion uses.
     try {
       await lockAccount(tx, found.accountId);
     } catch (err) {
@@ -165,14 +155,12 @@ async function settle(db: Db, provider: PaymentProvider, event: Settled): Promis
   });
 }
 
-/** How long a top-up stays pending before we ask the provider about it: BTCPay's own retries are over. */
+/** After BTCPay's own retries are over. */
 const CHECK_AFTER = sql`now() - interval '15 minutes'`;
 
 /**
- * Asks the provider about top-ups that aren't credited yet, so a webhook missed while this server
- * was down (BTCPay retries for about an hour) doesn't lose a payment. Expired and invalid ones are
- * asked about too, until the retention job deletes them: the store's operator can still mark one
- * settled, or a late payment can settle it. Returns how many it credited.
+ * Asks the provider about uncredited top-ups, so a webhook missed while we were down isn't lost.
+ * Returns how many it credited.
  */
 export async function checkPendingPayments(
   db: Db,
@@ -216,11 +204,7 @@ export async function checkPendingPayments(
   return credited;
 }
 
-/**
- * A refund or dispute goes into the daily totals, once. We keep nothing that says whose payment
- * it was, so the credit can't be taken back automatically; the operator can debit an account by
- * hand when the person asks for a refund and gives their account reference.
- */
+/** Counted once in the daily totals. Nothing says whose payment it was, so a debit is by hand. */
 async function recordRefund(db: Db, provider: PaymentProvider, event: Refund): Promise<Outcome> {
   if (event.amountMicros <= 0) return 'ignored';
   return db.transaction(async (tx) => {

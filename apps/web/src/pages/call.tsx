@@ -46,7 +46,6 @@ const message = (err: unknown): string =>
 const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
   Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
 
-/** Re-renders every second while `on`, and returns the time. */
 function useClock(on: boolean): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -57,7 +56,6 @@ function useClock(on: boolean): number {
   return now;
 }
 
-/** One call at a time, from authorization to the final bill. */
 function useCallFlow() {
   const { refresh } = useAuth();
   const [phase, setPhase] = useState<Phase>('idle');
@@ -70,7 +68,7 @@ function useCallFlow() {
   const prepared = useRef<{ id: string; expiresAt: number } | null>(null);
   const preparing = useRef(false);
   const active = useRef<string | null>(null);
-  /** The page is gone: work still in flight must not log in or place a call. */
+  /** Set on unmount: work in flight must not log in or place a call. */
   const gone = useRef(false);
 
   const closeLine = () => {
@@ -89,7 +87,6 @@ function useCallFlow() {
     };
   }, []);
 
-  /** Logs the browser in ahead of time, so Call starts at once. */
   const prepare = useCallback(async () => {
     if (preparing.current || (prepared.current && prepared.current.expiresAt - Date.now() > 90_000)) return;
     preparing.current = true;
@@ -165,8 +162,7 @@ function useCallFlow() {
       setPhase('idle');
     };
     if (!current) return fail('Something went wrong. Please try again.');
-    // Tell the server too: if the carrier's hang-up notice got lost, the call still ends and is
-    // billed to here, not to its time limit.
+    // Tell the server too, in case the carrier's hang-up notice is lost.
     current.onEnded(() => {
       void cancel(started.id);
       setPhase((p) => (p === 'ended' ? p : 'ending'));
@@ -191,7 +187,6 @@ function useCallFlow() {
     setPhase('ringing');
   }, []);
 
-  // Follow the call on the server: it knows when the other side answers and what it cost.
   const following = phase === 'ringing' || phase === 'talking' || phase === 'ending';
   const callId = call?.id;
   useEffect(() => {
@@ -269,7 +264,7 @@ function Dialer({ flow }: { flow: Flow }) {
   const { countries } = useCountryRanges();
   const [chosen, setChosen] = useState<string | null>(null);
   const [input, setInput] = useState('');
-  // Each answer remembers the pick it was asked for (null: the cheapest).
+  // Each answer keeps the pick it was asked for (null: cheapest).
   const [latest, setQuote] = useState<{ quote: Quote; pick: string | null } | null>(null);
   const [problem, setProblem] = useState<{ e164: string; pick: string | null; text: string } | null>(null);
   const asked = useRef(0);
@@ -287,11 +282,11 @@ function Dialer({ flow }: { flow: Flow }) {
     if (found && countries?.some((c) => c.country === found)) setChosen(found);
   };
 
-  // The calling code follows the country; clicking it lets the caller type another (null: not edited).
+  // null: the code follows the country.
   const [codeEdit, setCodeEdit] = useState<string | null>(null);
   const prefix = codeEdit ?? code ?? '';
-  // A number typed with "+" or "00" ignores the code box, and so does any number while the box only
-  // follows the country (so the country's own exit code, like "011" in the US, works too).
+  // With "+" or "00", or while the code box just follows the country, the input is used as typed
+  // (so an exit code like the US "011" works).
   const full = /^\s*(\+|00)/.test(input) || codeEdit === null ? input : `${prefix} ${input}`;
   const parsed =
     input.replace(/\D/g, '').length >= 2 ? parseDialInput(full, country ?? undefined, emergency) : null;
@@ -309,7 +304,6 @@ function Dialer({ flow }: { flow: Flow }) {
   );
   const [fromChosen, setFromChosen] = useState<string | null>(null);
   const picked = fromChosen && callers.includes(fromChosen) ? fromChosen : null;
-  // A country's prices from the picked number, or from the cheapest of ours.
   const pricesTo = (c: CountryRange): PriceRange =>
     (picked ? c.from?.find((f) => f.from === picked) : null) ?? c;
   const quote = latest?.quote.e164 === e164 && latest.pick === picked ? latest.quote : null;
@@ -403,7 +397,7 @@ function Dialer({ flow }: { flow: Flow }) {
               autoComplete="off"
               aria-label="Country code"
               value={prefix}
-              // Until it's changed, the code follows the country: select it all so typing replaces it.
+              // Select it all so typing replaces it.
               onFocus={(e) => {
                 if (codeEdit === null) e.currentTarget.select();
               }}

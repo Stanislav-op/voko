@@ -20,7 +20,7 @@ function Arrow({ vertical }: { vertical: boolean }) {
   );
 }
 
-/** Who a call passes through, and what each of them sees. `vertical` stacks it at every width. */
+/** `vertical` stacks it at every width. */
 export function CallPath({ vertical = false }: { vertical?: boolean }) {
   const { calls } = useSite();
   const stops = [

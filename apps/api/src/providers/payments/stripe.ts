@@ -1,11 +1,10 @@
-// Stripe Checkout, the hosted page only, so no Stripe script ever loads on our site.
-// Sessions: https://docs.stripe.com/api/checkout/sessions/create
-// Webhooks: https://docs.stripe.com/webhooks
-// Refunds (refund.created is the event Stripe recommends): https://docs.stripe.com/refunds#refund-events
-// Refund object (payment_intent): https://docs.stripe.com/api/refunds/object
-// Disputes: https://docs.stripe.com/api/disputes/object
-// PaymentIntents (retrieve, metadata): https://docs.stripe.com/api/payment_intents/retrieve
-// Restricted key permissions: https://docs.stripe.com/keys/restricted-api-keys
+// Stripe Checkout, hosted page only, so no Stripe script loads on our site.
+// https://docs.stripe.com/api/checkout/sessions/create
+// https://docs.stripe.com/webhooks
+// https://docs.stripe.com/refunds#refund-events
+// https://docs.stripe.com/api/disputes/object
+// https://docs.stripe.com/api/payment_intents/retrieve
+// https://docs.stripe.com/keys/restricted-api-keys
 import Stripe from 'stripe';
 import {
   header,
@@ -36,10 +35,7 @@ export function createStripe(options: StripeOptions): PaymentProvider {
       maxNetworkRetries: 2,
     });
 
-  /**
-   * Whether a refunded or disputed payment is one of our top-ups: our checkouts put our payment id
-   * on the PaymentIntent. Events carry only its id, so this asks Stripe (Payment Intents: Read).
-   */
+  /** Ours if the PaymentIntent carries our payment id (needs Payment Intents: Read). */
   const ours = async (paymentIntent: string | Stripe.PaymentIntent | null): Promise<boolean> => {
     if (!paymentIntent) return false;
     let intent = paymentIntent;
@@ -66,8 +62,7 @@ export function createStripe(options: StripeOptions): PaymentProvider {
     async createCheckout(checkout) {
       if (checkout.amountMicros % MICROS_PER_CENT !== 0)
         throw new RangeError('Card payments are whole cents');
-      // Only our random payment id goes to Stripe, never the account. No Customer object is
-      // created in payment mode.
+      // Only our random payment id, never the account. Payment mode creates no Customer.
       const metadata = { payment_id: checkout.paymentId };
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
@@ -139,7 +134,7 @@ export function createStripe(options: StripeOptions): PaymentProvider {
         case 'checkout.session.expired':
           events.push({ type: 'expired', externalId: event.data.object.id });
           break;
-        // Only our top-ups: refunds and disputes of another app on the same account aren't ours.
+        // Refunds and disputes of other apps on the same account aren't ours.
         case 'refund.created': {
           const refund = event.data.object;
           if (

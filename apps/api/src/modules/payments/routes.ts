@@ -47,8 +47,8 @@ export function registerPaymentRoutes(
     return micros;
   };
 
-  // Only logged-in attempts count, per account. There is deliberately no per-address limit here:
-  // two buckets filled at the same moment would tie an address to an account in memory.
+  // Per account only: a per-address bucket filled at the same moment would tie an address to an
+  // account in memory.
   const accountAttempts = app.createRateLimit({
     max: config.RATE_LIMIT_TOPUPS_PER_HOUR,
     timeWindow: '1 hour',
@@ -131,8 +131,8 @@ export function registerPaymentRoutes(
     return payment;
   });
 
-  // Webhooks: no cookies, no origin check, no rate limit. The signature over the exact raw
-  // body is their only authentication, so the body is kept as bytes.
+  // Webhooks: no cookies, origin check or rate limit. The signature over the raw body is their only
+  // authentication.
   void app.register((hooks, _options, done) => {
     hooks.removeAllContentTypeParsers();
     hooks.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: 128 * 1024 }, (_request, body, done) => {

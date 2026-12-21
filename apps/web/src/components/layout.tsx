@@ -8,7 +8,6 @@ import { EmergencyNotice } from './emergency-notice.tsx';
 import { LogoMark } from './logo.tsx';
 import { VpnWarning } from './vpn-warning.tsx';
 
-/** The page column: narrow enough to read, the same on every page. */
 export const COLUMN = 'mx-auto w-full max-w-[62rem] px-4';
 
 function Strip() {
@@ -148,7 +147,6 @@ export function Layout({ children }: { children: ReactNode }) {
   );
 }
 
-/** Pages other than the start page sit in this column. */
 export function Page({ children }: { children: ReactNode }) {
   return <div className={`${COLUMN} pt-7 sm:pt-8`}>{children}</div>;
 }
@@ -162,7 +160,6 @@ export function PageTitle({ children, lead }: { children: ReactNode; lead?: Reac
   );
 }
 
-/** Shown while a page waits for its code or the login check. */
 export function Loading() {
   const { offline } = useAuth();
   return (
@@ -172,7 +169,7 @@ export function Loading() {
   );
 }
 
-/** True when the page was opened with `?name`; the query is then dropped from the address. */
+/** Opened with `?name`; the query is then dropped from the address. */
 export function useOneTimeFlag(name: string): boolean {
   const search = useSearch();
   const [location, navigate] = useLocation();

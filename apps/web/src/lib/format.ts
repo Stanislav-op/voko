@@ -10,7 +10,7 @@ export function countryName(code: string): string {
   }
 }
 
-/** "$0.0200/min": prices per minute always show at least four decimals so they compare at a glance. */
+/** Always four decimals, so prices compare at a glance. */
 export const perMinute = (micros: number): string => `${formatUsd(micros, 4)}/min`;
 
 /** "$0.039 a minute": for a price someone reads in a sentence. */
@@ -20,7 +20,6 @@ export const aMinute = (micros: number): string => `${formatUsd(micros)} a minut
 export const formatRange = (min: number, max: number): string =>
   min === max ? aMinute(min) : `From ${aMinute(min)}`;
 
-/** How a call is billed, in words. */
 export function billingWords(minSecs: number, incrementSecs: number): string {
   if (minSecs === 60 && incrementSecs === 60) return 'per started minute';
   if (incrementSecs === 1) return minSecs > 1 ? `per second after the first ${minSecs} s` : 'per second';

@@ -1,7 +1,5 @@
-// Database schema. Money is bigint micro-USD (read as JS numbers), timestamps are timestamptz.
-// No table stores IP addresses, user agents, emails, names or passphrases, and nothing keeps a
-// history: calls are never stored (they live in memory), payments are deleted soon after they
-// are credited, and only the balance remains.
+// Money is bigint micro-USD, times are timestamptz. No IPs, emails, names, passphrases or history:
+// calls live in memory, payments are deleted soon after they're credited.
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -30,14 +28,14 @@ export const accounts = pgTable(
   'accounts',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    /** HMAC-SHA256(SERVER_PEPPER, normalized phrase). The only account identifier. */
+    /** HMAC-SHA256(SERVER_PEPPER, normalized passphrase), the only account identifier. */
     lookup: bytea('lookup').notNull(),
     balanceMicros: micros('balance_micros').notNull().default(0),
     status: text('status', { enum: ['active', 'flagged', 'banned'] })
       .notNull()
       .default('active'),
     statusReason: text('status_reason'),
-    /** Days only (midnight UTC), for the spending caps: an exact time could be matched to a payment. */
+    /** Dates only (midnight UTC): an exact time could be matched to a payment. */
     firstTopupAt: timestamptz('first_topup_at'),
     lastCardTopupAt: timestamptz('last_card_topup_at'),
     createdAt: timestamptz('created_at')
@@ -59,7 +57,7 @@ export const sessions = pgTable(
     accountId: uuid('account_id')
       .notNull()
       .references(() => accounts.id, { onDelete: 'cascade' }),
-    /** Midnight UTC: like the account's dates, a login keeps only its day, never the time. */
+    /** Midnight UTC: the date only, never the time. */
     expiresAt: timestamptz('expires_at').notNull(),
   },
   (t) => [index('sessions_account_idx').on(t.accountId), index('sessions_expires_idx').on(t.expiresAt)],
@@ -70,13 +68,13 @@ export const rates = pgTable(
   {
     /** Digits after the "+", e.g. "44" or "447". */
     prefix: varchar('prefix', { length: 15 }).notNull(),
-    /** Country of our caller-ID number this price is for (carriers can charge by it); '' for any. */
+    /** Country of the caller-ID number this price is for; '' for any. */
     origin: varchar('origin', { length: 2 }).notNull().default(''),
     description: text('description').notNull(),
-    /** ISO 3166-1 alpha-2, derived at import, only for grouping the rates page. */
+    /** Only for grouping the rates page. */
     country: varchar('country', { length: 2 }),
     costMicrosPerMin: micros('cost_micros_per_min').notNull(),
-    /** Carrier billing increments for this prefix, when the rate deck has them. */
+    /** From the deck, when it has them. */
     minSecs: integer('min_secs'),
     incrementSecs: integer('increment_secs'),
     importedAt: timestamptz('imported_at').notNull().defaultNow(),
@@ -94,10 +92,7 @@ export const rates = pgTable(
   ],
 );
 
-/**
- * Payments in progress: deleted an hour after the credit is added, or after 2 days if never paid
- * (3 weeks while Stripe is still confirming one).
- */
+/** Deleted an hour after crediting, after 2 days if never paid (3 weeks while Stripe confirms). */
 export const payments = pgTable(
   'payments',
   {

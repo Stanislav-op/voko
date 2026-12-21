@@ -56,7 +56,7 @@ function StepHeader({ number, title, ref }: { number: number; title: string; ref
 
 const LEAVING = 'Leave now? Your account isn’t created yet, and this passphrase will be lost.';
 
-/** Asks before a reload, a closed tab or a link throws the phrase away. */
+/** Asks before a reload or closed tab throws the passphrase away. */
 function useLeaveWarning(on: boolean) {
   useEffect(() => {
     if (!on) return;
@@ -75,7 +75,7 @@ function useLeaveWarning(on: boolean) {
   }, [on]);
 }
 
-/** A brand-new account as the server makes it, so the account page needs no extra request. */
+/** As the server makes it, so the account page needs no extra request. */
 function newAccount(id: string, rules: CapRules): Account {
   const none = { firstTopupAt: null, lastCardTopupAt: null };
   return {
@@ -91,7 +91,7 @@ function newAccount(id: string, rules: CapRules): Account {
 export default function Signup() {
   const { account, loggedIn } = useAuth();
   const [, navigate] = useLocation();
-  // A new round starts from scratch: a page kept in memory must not show the last phrase again.
+  // A page kept in memory must not show the last passphrase again.
   const [round, setRound] = useState(0);
   if (account) return <Redirect to="/account" replace />;
   return (
@@ -167,7 +167,7 @@ function Steps({ onCreated }: { onCreated: (account: Account) => void }) {
   const create = async (event: FormEvent) => {
     event.preventDefault();
     if (!altcha) return;
-    // Clear the copied phrase now: later, without a recent click, browsers may refuse.
+    // Clear the clipboard now: later, without a recent click, browsers may refuse.
     if (onClipboard) {
       setOnClipboard(false);
       navigator.clipboard.writeText('').catch(() => undefined);
@@ -234,7 +234,7 @@ function Steps({ onCreated }: { onCreated: (account: Account) => void }) {
                 </div>
               </>
             ) : (
-              // Stop before the phrase: one saved now would belong to no account.
+              // A passphrase saved now would belong to no account.
               <div className="mt-6">
                 <InsecureNotice />
               </div>

@@ -14,10 +14,9 @@ export function cryptoWords(method: PaymentMethod | undefined, last: 'or' | 'and
   return words.length ? `${words.join(', ')} ${last} ${end}` : 'Bitcoin';
 }
 
-/** Which coins a BTCPay top-up takes. */
 export type Coin = 'monero' | 'bitcoin' | 'other';
 
-/** One option on the top-up page: BTCPay is split by coin, the other providers aren't. */
+/** BTCPay is split by coin, the other providers aren't. */
 export interface PayChoice {
   method: PaymentMethod;
   coin?: Coin;
@@ -95,7 +94,6 @@ export interface CapPreview {
   cardFromEarlier: boolean;
 }
 
-/** The limit the account would have after topping up with this kind of payment. */
 export function capPreview(
   account: Pick<Account, 'firstTopupAt' | 'lastCardTopupAt'>,
   rules: CapRules,

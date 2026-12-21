@@ -13,8 +13,8 @@ declare module 'fastify' {
 /** The `__Host-` prefix makes browsers insist on Secure, Path=/ and no Domain. */
 export const SESSION_COOKIE = '__Host-sid';
 /**
- * The onion site is plain http, which Tor encrypts end to end. Some browsers (Brave's Tor windows)
- * refuse Secure cookies there, so its cookie isn't Secure. It's only read on the onion site.
+ * Not Secure: the onion site is plain http (Tor encrypts it), and Brave's Tor windows refuse Secure
+ * cookies there. Only read on the onion site.
  */
 export const ONION_SESSION_COOKIE = 'sid';
 
@@ -26,7 +26,6 @@ function cookieFor(request: FastifyRequest) {
   };
 }
 
-/** The session token this site's cookie carries, if any. */
 export function sessionToken(request: FastifyRequest): string | undefined {
   return request.cookies[cookieFor(request).name];
 }
@@ -41,7 +40,6 @@ export function clearSessionCookie(reply: FastifyReply): void {
   void reply.clearCookie(name, options);
 }
 
-/** preHandler that requires a valid session and attaches it to the request. */
 export function requireSession(db: Db) {
   return async (request: FastifyRequest): Promise<void> => {
     const token = sessionToken(request);

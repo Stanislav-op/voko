@@ -1,5 +1,4 @@
-// Money is always an integer number of micro-USD (1 USD = 1,000,000 micros).
-// JavaScript numbers are exact integers up to 2^53, about 9 billion USD, which is plenty.
+// Money is integer micro-USD (exact up to 2^53, about $9 billion).
 
 export const MICROS_PER_USD = 1_000_000;
 
@@ -11,9 +10,8 @@ export function assertMicros(value: number): number {
 }
 
 /**
- * Parses a decimal string into an integer scaled by 10^decimals, without floating point:
- * parseDecimal("1.5", 4) is 15000. More decimals than `decimals` is an error, unless `rounding`
- * is "up", which rounds towards positive infinity.
+ * Decimal string to an integer scaled by 10^decimals, no floating point: parseDecimal("1.5", 4) is
+ * 15000. Extra decimals are an error unless `rounding` is "up".
  */
 export function parseDecimal(input: string, decimals: number, rounding: 'exact' | 'up' = 'exact'): number {
   const match = /^\s*(-)?(\d+)(?:\.(\d+))?\s*$/.exec(input);
@@ -29,11 +27,7 @@ export function parseDecimal(input: string, decimals: number, rounding: 'exact' 
   return sign && scaled !== 0 ? -scaled : scaled;
 }
 
-/**
- * Parses a decimal USD string such as "10", "0.0045" or "-1.5" into micro-USD. More than six
- * decimals is an error, unless `rounding` is "up" (carrier costs are rounded up so we never
- * undercharge).
- */
+/** "10", "0.0045" or "-1.5" to micro-USD. Carrier costs round up so we never undercharge. */
 export function parseUsd(input: string, rounding: 'exact' | 'up' = 'exact'): number {
   return assertMicros(parseDecimal(input, 6, rounding));
 }
@@ -48,10 +42,7 @@ function splitMicros(micros: number, minDecimals: number): { sign: string; whole
   return { sign: micros < 0 ? '-' : '', whole: Math.floor(abs / MICROS_PER_USD), fraction };
 }
 
-/**
- * Formats micro-USD as "$1,234.50" or "$0.0165": at least `minDecimals` decimals (default 2) and
- * as many more as needed to show the exact amount.
- */
+/** "$1,234.50" or "$0.0165": at least `minDecimals` decimals, more if needed to be exact. */
 export function formatUsd(micros: number, minDecimals = 2): string {
   const { sign, whole, fraction } = splitMicros(micros, minDecimals);
   return `${sign}$${whole.toLocaleString('en-US')}${fraction ? `.${fraction}` : ''}`;

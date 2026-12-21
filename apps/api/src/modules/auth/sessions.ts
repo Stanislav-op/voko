@@ -12,10 +12,7 @@ const hashToken = (token: string): Buffer => createHash('sha256').update(token).
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/**
- * Creates a session and returns its token. Only the token's SHA-256 is stored, with the day it
- * expires: midnight UTC at least `ttlDays` from now, so the time of the login isn't kept.
- */
+/** Stores only the token's SHA-256 and the expiry date (midnight UTC), never the login time. */
 export async function createSession(executor: Executor, accountId: string, ttlDays: number): Promise<string> {
   const token = randomBytes(32).toString('base64url');
   await executor.insert(sessions).values({
@@ -40,7 +37,6 @@ export async function deleteSession(executor: Executor, tokenHash: Buffer): Prom
   await executor.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
 }
 
-/** "Log out everywhere": removes every session of the account. */
 export async function deleteAccountSessions(executor: Executor, accountId: string): Promise<number> {
   const deleted = await executor
     .delete(sessions)

@@ -1,25 +1,19 @@
-// Telnyx: Call Control for the call legs, on-demand telephony credentials for the browser.
-// Dial: https://developers.telnyx.com/api-reference/call-commands/dial
-//   Each dialed leg sends `call.initiated` with our client_state, so a leg whose dial failed on our
-//   side is still found: https://developers.telnyx.com/docs/voice/programmable-voice/receiving-webhooks
-// Hang up, answer, reject, speak: https://developers.telnyx.com/api-reference/call-commands/
-// Key presses need nothing from us: a bridge passes them to the other side by default (`mute_dtmf`
-// is "none"), so sending them again would double every digit.
-//   https://developers.telnyx.com/api-reference/call-commands/bridge-calls
-// Call status: https://developers.telnyx.com/api-reference/call-information/retrieve-a-call-status
-// Credentials: https://developers.telnyx.com/api-reference/credentials/create-a-credential
-//   and https://developers.telnyx.com/api-reference/credentials/list-all-credentials
-//   and https://developers.telnyx.com/docs/voice/webrtc/auth/telephony-credentials
-// Credential connection settings:
-//   https://developers.telnyx.com/api-reference/credential-connections/retrieve-a-credential-connection
-// Numbers: https://developers.telnyx.com/api-reference/phone-number-configurations/list-phone-numbers
-// Emergency calls can't be turned off at Telnyx
-// (https://support.telnyx.com/en/articles/8712528-dialing-emergency-services). One from a browser
-// login is refused only for want of a caller ID with emergency service (404 D8,
-// https://support.telnyx.com/en/articles/4409457-telnyx-sip-response-codes), so no number on the
-// account may have it, and the browsers' connection may not override the caller ID.
-// Webhook signatures (Ed25519 over "timestamp|body"):
-//   https://developers.telnyx.com/docs/development/api-fundamentals/webhooks/receiving-webhooks
+// Telnyx: Call Control for the legs, telephony credentials for the browser.
+// https://developers.telnyx.com/api-reference/call-commands/dial
+// https://developers.telnyx.com/api-reference/call-commands/
+// https://developers.telnyx.com/api-reference/call-information/retrieve-a-call-status
+// https://developers.telnyx.com/api-reference/credentials/create-a-credential
+// https://developers.telnyx.com/docs/voice/webrtc/auth/telephony-credentials
+// https://developers.telnyx.com/api-reference/credential-connections/retrieve-a-credential-connection
+// https://developers.telnyx.com/docs/development/api-fundamentals/webhooks/receiving-webhooks
+//
+// A bridge passes key presses on by default (`mute_dtmf` "none"), so we don't resend them.
+// https://developers.telnyx.com/api-reference/call-commands/bridge-calls
+//
+// Emergency calls can't be turned off at Telnyx. A browser's is refused only without a caller ID
+// that has emergency service (404 D8), so no number may have it and the browsers' connection may
+// not override the caller ID.
+// https://support.telnyx.com/en/articles/8712528-dialing-emergency-services
 import { createPublicKey, verify, type KeyObject } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -34,18 +28,16 @@ import {
 
 export interface TelnyxOptions {
   apiKey: string;
-  /** The account's webhook public key from the portal, base64. */
+  /** From the portal, base64. */
   publicKey: string;
   /** The receive-only credential connection the browser logs in to. */
   credentialConnectionId: string;
-  /** The Call Control application that dials every leg. */
   callControlAppId: string;
   fetch?: typeof fetch;
   now?: () => number;
 }
 
 const API = 'https://api.telnyx.com/v2';
-/** Webhooks older or newer than this are refused, so a captured one can't be replayed later. */
 const MAX_SKEW_SECS = 300;
 const CALLBACK_STATE = 'callback';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -62,7 +54,6 @@ export class TelnyxError extends Error {
   }
 }
 
-/** Telnyx's error code for a command on a call that has already ended. */
 const callEnded = (err: unknown): boolean =>
   err instanceof TelnyxError && (err.status === 404 || err.codes.includes('90018'));
 
@@ -110,8 +101,7 @@ export function createTelnyx(options: TelnyxOptions): TelephonyProvider {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(10_000),
     });
-    // Telnyx's Date header against our clock halfway through the request. The header drops the
-    // milliseconds, so its time was on average half a second later.
+    // The Date header drops milliseconds, so it's on average half a second late.
     const theirs = Date.parse(response.headers.get('date') ?? '');
     if (Number.isFinite(theirs)) clockOffsetSecs = Math.round(((started + now()) / 2 - theirs - 500) / 1000);
     const text = await response.text();
@@ -132,7 +122,7 @@ export function createTelnyx(options: TelnyxOptions): TelephonyProvider {
   const action = (legId: string, name: string, body: object = {}): Promise<unknown> =>
     request('POST', `/calls/${encodeURIComponent(legId)}/actions/${name}`, body);
 
-  /** Every item of a list, 250 (the most Telnyx allows) a page. */
+  /** Every page, 250 (Telnyx's maximum) at a time. */
   const all = async (path: string): Promise<Array<Record<string, unknown>>> => {
     const items: Array<Record<string, unknown>> = [];
     const join = path.includes('?') ? '&' : '?';
@@ -146,10 +136,8 @@ export function createTelnyx(options: TelnyxOptions): TelephonyProvider {
     }
     return items;
   };
-  /** Every number on the account. */
   // https://developers.telnyx.com/api-reference/phone-number-configurations/list-phone-numbers
   const allNumbers = () => all('/phone_numbers');
-  /** The active numbers assigned to the Call Control application. */
   const callerNumbers = (numbers: Array<Record<string, unknown>>): string[] =>
     numbers
       .filter((n) => n.connection_id === options.callControlAppId && n.status === 'active')

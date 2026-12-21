@@ -11,7 +11,6 @@ import { runRetention } from './retention.ts';
 const RETENTION_LOCK = 4_120_701;
 const DAY_MS = 24 * 60 * 60_000;
 
-/** Starts the background jobs. Returns a function that stops them. */
 export function startJobs(
   db: Db,
   log: FastifyBaseLogger,
@@ -44,7 +43,7 @@ export function startJobs(
     timers.push(first, repeat);
   };
 
-  // Every 5 minutes, so a row is gone within minutes of its time (an hour after a credit, say).
+  // Every 5 minutes, so rows go within minutes of their time.
   every('retention', 5 * 60_000, 5_000, () =>
     db.transaction(async (tx) => {
       const result = await tx.execute<{ locked: boolean }>(

@@ -1,16 +1,11 @@
-// The browser end of a call, on Telnyx's WebRTC SDK. The browser never places a call: it logs in
-// with a one-off credential that can only receive, and answers only the call carrying our code.
-// SDK: https://developers.telnyx.com/docs/voice/webrtc/js-sdk/
-// Options: https://developers.telnyx.com/docs/development/webrtc/js-sdk/reference/iclientoptions
-// STUN and TURN servers:
-//   https://developers.telnyx.com/docs/development/webrtc/js-sdk/how-to/configure-network-firewall
+// The browser end of a call. It never places one: it logs in with a receive-only credential and
+// answers only the call carrying our code.
+// https://developers.telnyx.com/docs/voice/webrtc/js-sdk/
+// https://developers.telnyx.com/docs/development/webrtc/js-sdk/reference/iclientoptions
+// https://developers.telnyx.com/docs/development/webrtc/js-sdk/how-to/configure-network-firewall
 import { TELNYX_ICE_SERVERS, TelnyxRTC, type Call, type INotification } from '@telnyx/webrtc';
 
-/**
- * Telnyx's TURN relays as the SDK ships them: UDP and TCP on port 3478, and TLS on 443 for networks
- * that block 3478. Calls only use the relay, so a STUN server would only add requests. (The SDK's
- * default list also has Google's STUN server.)
- */
+/** Telnyx's TURN relays (3478 UDP and TCP, 443 TLS). Calls use only the relay, so no STUN. */
 const ICE_SERVERS: RTCIceServer[] = [
   TELNYX_ICE_SERVERS.TELNYX_TURN_UDP_3478,
   TELNYX_ICE_SERVERS.TELNYX_TURN_TCP_3478,
@@ -19,22 +14,14 @@ const ICE_SERVERS: RTCIceServer[] = [
 
 const LOGIN_ATTEMPTS = 6;
 const LOGIN_TIMEOUT_MS = 8_000;
-/** Call states after which there is nothing left to hang up. */
 const OVER = new Set(['hangup', 'destroy', 'purge']);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Settles once the last closed line's socket is shut. The SDK sends its hang-ups and waits for the
- * replies before closing, and those replies store ids again: the next line logs in only after.
- */
+/** The SDK stores ids again while closing, so the next line waits for the last one to shut. */
 let lastClosed: Promise<unknown> = Promise.resolve();
 
-/**
- * The SDK keeps reconnect ids in session storage, which would let the carrier link one call to
- * the next from the same tab. Each login attempt starts without them, and each line ends without
- * them.
- */
+/** The SDK's reconnect ids would let the carrier link calls from the same tab. */
 export function forgetCarrierState(): void {
   try {
     for (const key of Object.keys(sessionStorage))
@@ -46,11 +33,9 @@ export function forgetCarrierState(): void {
 
 let relayForced = false;
 /**
- * Audio only ever goes through Telnyx's relay, so the call setup lists none of the device's
- * addresses. The SDK asks for that on the calls we answer, but answers a call the carrier reattaches
- * by itself without it, so every peer connection on the page is made relay-only. The browser still
- * reaches the relay from each network interface: a VPN that doesn't carry all traffic can leave the
- * real address visible to Telnyx.
+ * Relay only, so call setup never lists the device's addresses. The SDK skips that on calls the
+ * carrier reattaches, so every peer connection on the page is forced relay-only. A split-tunnel VPN
+ * can still leave the real address visible to Telnyx.
  */
 function relayOnly(): void {
   const Native = window.RTCPeerConnection as typeof RTCPeerConnection | undefined;
@@ -66,10 +51,7 @@ function relayOnly(): void {
   };
 }
 
-/**
- * Where the SDK would note the microphone's and camera's names, which it then sends with every
- * answer. They often carry the owner's name ("Anna's AirPods"): anything written here is dropped.
- */
+/** The SDK would send device names ("Anna's AirPods") with every answer: drop them. */
 const NO_DEVICE_NAMES = Object.defineProperties(
   {},
   {
@@ -96,30 +78,25 @@ export class LoginError extends Error {
   override name = 'LoginError';
 }
 
-/** The browser blocks this site's storage, which the SDK can't run without. */
 export class StorageBlockedError extends LoginError {
   override name = 'StorageBlockedError';
 }
 
 export interface PhoneLine {
-  /** Settles once logged in. A new credential takes a few seconds to work, so it retries. */
+  /** A new credential takes a few seconds to work, so login retries. */
   readonly ready: Promise<void>;
-  /** Answers the call carrying `code` when it rings; settles once it's answered. */
   expect(code: string): Promise<void>;
   dtmf(digit: string): void;
   setMuted(muted: boolean): void;
   hangup(): void;
-  /** Called once our call has ended on the browser's side. */
   onEnded(handler: () => void): void;
   close(): void;
 }
 
-/** Logs in with `token`. Call audio plays through the <audio> element with id `audioId`. */
 export function openLine(token: string, audioId: string): PhoneLine {
   relayOnly();
   let client: TelnyxRTC | null = null;
   let closed = false;
-  /** Ends the login attempt under way. */
   let settle: ((ok: boolean) => void) | null = null;
   let call: Call | null = null;
   let expected: { code: string; answered: () => void; failed: (err: Error) => void } | null = null;
@@ -148,7 +125,7 @@ export function openLine(token: string, audioId: string): PhoneLine {
           expected?.failed(err instanceof Error ? err : new Error('Could not answer'));
         });
       } else {
-        // Not our call, in whatever state (the SDK answers some by itself): never let it go on.
+        // Not our call (the SDK answers some by itself): hang up.
         void incoming.hangup().catch(() => undefined);
       }
       return;
@@ -161,9 +138,7 @@ export function openLine(token: string, audioId: string): PhoneLine {
     }
   };
 
-  /** One login on the line's client; a failed one is disconnected again. */
   const attempt = async (rtc: TelnyxRTC): Promise<boolean> => {
-    // Each attempt starts without ids an earlier one was given.
     forgetCarrierState();
     const ok = await new Promise<boolean>((resolve) => {
       const timer = setTimeout(() => settle?.(false), LOGIN_TIMEOUT_MS);
@@ -202,7 +177,7 @@ export function openLine(token: string, audioId: string): PhoneLine {
     }
     throw new LoginError(closed ? 'Closed' : 'Could not log in to the phone network');
   })();
-  // Callers who never wait on `ready` shouldn't see an unhandled rejection.
+  // No unhandled rejection when nobody awaits it.
   ready.catch(() => undefined);
 
   return {
@@ -228,7 +203,7 @@ export function openLine(token: string, audioId: string): PhoneLine {
     close() {
       closed = true;
       void call?.hangup().catch(() => undefined);
-      // Also stops a login still under way, so it can't leave its ids behind for the next line.
+      // Also stops a login under way, so it can't leave ids for the next line.
       settle?.(false);
       const done = client?.disconnect().catch(() => undefined);
       client = null;

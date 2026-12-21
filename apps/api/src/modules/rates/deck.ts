@@ -1,14 +1,6 @@
-// Parses a carrier rate deck: CSV with prefix, description and cost per minute, plus optional
-// billing increments. Accepts a header row with common column names (including Telnyx's
-// downloadable deck), or no header at all.
-//
-// Telnyx's deck (portal → Billing → My Pricing → Global Conversational): ISO, Country,
-// Origination Prefixes, Destination Prefixes, Description, Interval 1, Interval N, Rate, Price Per
-// Call, Exact Match. Origination prefixes are comma-separated calling codes or number ranges of
-// callers the row is for, or "local" for callers with a Telnyx number of the destination's own
-// country; Exact Match is "YES" on rows for one whole number. The same fields are in Telnyx's
-// public price list, https://api.telnyx.com/v2/pricing/products/elastic-sip-outbound
-// (origination_prefixes, exact_match), and the origination scenarios are explained at
+// Parses a carrier rate deck (CSV, with or without a header row), including Telnyx's downloadable
+// one (portal: Billing → My Pricing → Global Conversational).
+// https://api.telnyx.com/v2/pricing/products/elastic-sip-outbound
 // https://support.telnyx.com/en/articles/6974437-updates-to-global-conversational-rate-deck
 import { parseUsd } from '@app/shared';
 import { countryForPrefix, parseDialInput } from '@app/shared/phone';
@@ -26,11 +18,10 @@ export interface RateInput {
 export interface DeckResult {
   rows: RateInput[];
   errors: string[];
-  /** Rows priced for callers whose numbers we don't use (see `callerIds`). */
+  /** Rows for callers whose numbers we don't use. */
   skipped: number;
 }
 
-// Header names per field, in order of preference.
 const ALIASES = {
   prefix: [
     'prefix',
@@ -71,8 +62,7 @@ const normalize = (header: string): string =>
 const looksLikeAmount = (value: string | undefined): boolean =>
   value !== undefined && /^\s*\$?\d+(\.\d+)?\s*$/.test(value);
 
-// Lists are separated by commas or semicolons only: a space inside an entry ("44 20") is a mistake,
-// not two prefixes.
+// Commas or semicolons only: "44 20" is a mistake, not two prefixes.
 const digitsList = (value: string): string[] =>
   value
     .replace(/\+/g, '')
@@ -81,7 +71,7 @@ const digitsList = (value: string): string[] =>
     .filter(Boolean);
 const PREFIX = /^[1-9]\d{0,14}$/;
 
-/** Some decks write ranges with X for any digit ("1XXX311"): each X becomes ten prefixes. */
+/** "1XXX311": each X becomes ten prefixes. */
 function expandWildcards(prefix: string): string[] {
   const wildcards = (prefix.match(/x/gi) ?? []).length;
   if (wildcards === 0) return [prefix];
@@ -121,11 +111,10 @@ function yesNo(value: string | undefined): boolean {
 }
 
 interface DeckRow extends RateInput {
-  /** Only for the number itself, not the numbers it starts. */
+  /** The number itself only, not longer ones. */
   exact: boolean;
 }
 
-/** Rates by prefix, the highest cost when a prefix is listed twice. */
 interface Pool {
   prefix: Map<string, DeckRow>;
   exact: Map<string, DeckRow>;
@@ -139,7 +128,6 @@ function add(pool: Pool, row: DeckRow): void {
   if (!had || row.costMicrosPerMin > had.costMicrosPerMin) target.set(row.prefix, row);
 }
 
-/** The row a destination (or a longer number starting with it) is priced by in one pool. */
 function match(pool: Pool, digits: string, exact: boolean): DeckRow | null {
   const whole = exact ? pool.exact.get(digits) : undefined;
   if (whole) return whole;
@@ -153,11 +141,7 @@ function match(pool: Pool, digits: string, exact: boolean): DeckRow | null {
 const dearer = (a: DeckRow | null, b: DeckRow | null): DeckRow | null =>
   !a || (b && b.costMicrosPerMin > a.costMicrosPerMin) ? b : a;
 
-/**
- * What one caller pays for `digits`. A row priced for the caller that is as long as the general
- * match or longer is the caller's price. When a longer general row matches, carriers don't say
- * which applies, so the dearer of the two is taken.
- */
+/** One caller's price. When a longer general row also matches, the dearer one wins. */
 function costFor(general: Pool, ours: Pool, digits: string, exact: boolean): DeckRow | null {
   const g = match(general, digits, exact);
   const o = match(ours, digits, exact);
@@ -166,13 +150,9 @@ function costFor(general: Pool, ours: Pool, digits: string, exact: boolean): Dec
 }
 
 /**
- * `callerIds` are our caller-ID numbers (E.164 digits) in one country; a call goes out from any of
- * them. Some decks price a destination by the caller's number: a row for one of these numbers, or a
- * "local" row for a destination in their own country, is that number's price, and rows for other
- * callers are skipped. Each number is priced on its own (its longest match), and every prefix any
- * of them is priced by gets the highest of their prices, so whichever number a call goes out from,
- * the price never falls below what the carrier charges. A prefix listed twice keeps its higher
- * cost. Without caller numbers the rows are for any caller.
+ * `callerIds`: our numbers (E.164 digits) in one country. Rows for other callers are skipped, and
+ * each prefix gets the highest price among our numbers, so a call never costs less than the
+ * carrier charges.
  */
 export function parseRateDeck(text: string, callerIds: string[] = []): DeckResult {
   const records: string[][] = parse(text, {
@@ -191,7 +171,6 @@ export function parseRateDeck(text: string, callerIds: string[] = []): DeckResul
   }> = [];
   if (records.length === 0) return { rows: [], errors: ['The file is empty.'], skipped: 0 };
 
-  // Map columns: from the header when there is one, otherwise the documented order.
   const first = records[0] ?? [];
   const hasHeader = !looksLikeAmount(first[2]);
   const column: Partial<Record<Field, number>> = {};
@@ -243,8 +222,7 @@ export function parseRateDeck(text: string, callerIds: string[] = []): DeckResul
         minSecs = positiveInt(parts[1], 'minimum');
         incrementSecs = positiveInt(parts[2], 'increment');
       }
-      // A per-call fee is added to the per-minute cost, and every call bills at least a minute,
-      // so even the shortest call covers it.
+      // Added to the per-minute cost; every call bills at least a minute.
       const perCall = cell('perCall') ? usdCell(cell('perCall') ?? '', 'price per call') : 0;
       if (perCall > 0) {
         costMicrosPerMin += perCall;
@@ -275,7 +253,6 @@ export function parseRateDeck(text: string, callerIds: string[] = []): DeckResul
     }
   });
 
-  // Each caller's own rows: for its number, or "local" ones for its own country.
   const used = new Set<number>();
   const callers = (callerIds.length ? callerIds : [null]).map((id) => {
     const ours = newPool();
@@ -295,8 +272,7 @@ export function parseRateDeck(text: string, callerIds: string[] = []): DeckResul
   });
   const skipped = new Set(forCallers.map((r) => r.line).filter((line) => !used.has(line))).size;
 
-  // Every prefix anyone is priced by, at the highest price among our numbers. A whole-number row
-  // also stands for longer numbers starting with it, so it takes the dearer of both readings.
+  // A whole-number row also covers longer numbers, so it takes the dearer of both readings.
   const prefixes = new Set(
     [general, ...callers].flatMap((pool) => [...pool.prefix.keys(), ...pool.exact.keys()]),
   );

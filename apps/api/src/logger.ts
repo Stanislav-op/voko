@@ -1,6 +1,5 @@
-// Logging that cannot leak: no IP addresses, phone numbers, passphrases or session tokens.
-// Three layers: serializers that only keep safe fields, pino redaction for anything logged by
-// hand, and a scrubber that rewrites every string in each finished log line before it is written.
+// Logs never hold IP addresses, phone numbers, passphrases or tokens: safe-field serializers,
+// pino redaction, and a scrubber run on every finished line.
 import type { FastifyServerOptions } from 'fastify';
 import type { Writable } from 'node:stream';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
@@ -38,8 +37,7 @@ const PATTERNS: Array<[RegExp, string | ((match: string) => string)]> = [
   ],
   // IPv6, URL-encoded
   [/(?<![0-9a-f%])(?:[0-9a-f]{1,4})?(?:%3A[0-9a-f]{0,4}){2,7}(?![0-9a-f])/gi, '[ip]'],
-  // Phone numbers: +-prefixed (possibly formatted, possibly URL-encoded), bare 8-15 digit runs,
-  // and grouped national formats such as "07700 900123".
+  // Phone numbers: +-prefixed, bare 8-15 digit runs, and grouped national formats.
   [/(?:\+|%2B)\d(?:[\d\s()./+-]|%20){5,}\d/gi, '[number]'],
   [/(?<![\w.-])\d{8,15}(?![\w-]|\.\d)/g, '[number]'],
   [/(?<![\w.])\(?\d{2,5}\)?[\s.-]\d{3,4}[\s.-]?\d{3,4}(?![\w-]|\.\d)/g, '[number]'],
@@ -49,7 +47,7 @@ const PATTERNS: Array<[RegExp, string | ((match: string) => string)]> = [
 const isWord = (word: string | undefined): boolean =>
   word !== undefined && BIP39_WORDS.has(word.toLowerCase());
 
-// Replaces each streak of six or more BIP39 words with "[phrase]" and keeps the words around it.
+// Each run of six or more BIP39 words becomes "[phrase]".
 function scrubPhrases(text: string): string {
   return text.replace(WORD_RUN, (run) => {
     const parts = run.split(SEPARATOR); // words at even indexes, separators at odd ones
@@ -68,7 +66,7 @@ function scrubPhrases(text: string): string {
   });
 }
 
-/** Rewrites anything that looks like personal data. Applied to every log line. */
+/** Applied to every log line. */
 export function scrub(text: string): string {
   let out = scrubPhrases(text);
   for (const [pattern, replacement] of PATTERNS) {
@@ -95,10 +93,7 @@ function scrubValue(value: unknown): unknown {
   return value;
 }
 
-/**
- * Scrubs a finished JSON log line string by string, after undoing the JSON escapes: in the raw
- * line a newline is the two characters "\n", which would hide a number or a phrase behind it.
- */
+/** Unescapes JSON first: in the raw line a newline is "\n", which would hide a number behind it. */
 export function scrubLine(line: string): string {
   try {
     return JSON.stringify(scrubValue(JSON.parse(line))) + (line.endsWith('\n') ? '\n' : '');
@@ -107,7 +102,7 @@ export function scrubLine(line: string): string {
   }
 }
 
-/** An error and its causes as one line for the console, without query values or personal data. */
+/** For the console, without query values or personal data. */
 export function errorText(err: unknown): string {
   const parts: string[] = [];
   let current = err;
@@ -159,7 +154,7 @@ interface RequestLike {
   routeOptions?: { url?: string };
 }
 
-/** Fastify logger options. Only the route pattern is logged, never the URL with its values. */
+/** Only the route pattern is logged, never the URL. */
 export function loggerOptions(level: string, stream?: Writable): FastifyServerOptions['logger'] {
   return {
     level,

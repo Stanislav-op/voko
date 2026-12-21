@@ -43,13 +43,12 @@ export function priceRate(rate: Rate, config: Config): PricedRate {
 
 /** Our numbers (E.164, JSON) the rate table was priced for. */
 const CALLERS_KEY = 'rates_caller_numbers';
-/** Telnyx announces price changes 3 days ahead, so a deck this old is likely out of date. */
+/** Telnyx announces price changes 3 days ahead, so 30 days is likely stale. */
 export const STALE_DAYS = 30;
 
 /**
- * Replaces the whole rate table in one transaction, with the numbers it was priced for: a number
- * added later may cost more, so calls don't go out from it until the next import. A row without
- * `origin` is for any caller.
+ * Replaces the table in one transaction, with the numbers it was priced for (calls don't go out
+ * from numbers added later). Rows without `origin` are for any caller.
  */
 export async function replaceRates(
   db: Db,
@@ -78,7 +77,6 @@ export interface RateTable {
   importedAt: Date | null;
 }
 
-/** What the last import left: for the startup checks and the CLI. */
 export async function rateTable(executor: Executor): Promise<RateTable> {
   const byOrigin = await executor
     .select({
@@ -101,7 +99,6 @@ export async function rateTable(executor: Executor): Promise<RateTable> {
   };
 }
 
-/** Whole days since the rates were imported, when that is more than STALE_DAYS. */
 export function staleDays(table: RateTable, now = Date.now()): number | null {
   if (!table.importedAt) return null;
   const days = Math.floor((now - table.importedAt.getTime()) / 86_400_000);
@@ -111,10 +108,7 @@ export function staleDays(table: RateTable, now = Date.now()): number | null {
 export const staleWarning = (days: number): string =>
   `The rates were imported ${days} days ago, and Telnyx changes prices with 3 days' notice: download the deck again and run rates:import.`;
 
-/**
- * Longest-prefix match for a number (E.164 digits, no "+"), per caller origin: the country of
- * our number it would be called from ('' for any).
- */
+/** Longest-prefix match per origin: the country of our number, '' for any. */
 export async function findRates(executor: Executor, digits: string): Promise<Map<string, Rate>> {
   const rows = await executor
     .select()
@@ -126,7 +120,7 @@ export async function findRates(executor: Executor, digits: string): Promise<Map
   return best;
 }
 
-/** One rate per prefix: the cheapest of our numbers' (what a call gets unless the caller picks another). */
+/** One rate per prefix, the cheapest of our numbers'. */
 export async function ratesForCountry(executor: Executor, country: string): Promise<Rate[]> {
   const rows = await executor
     .select()
@@ -141,11 +135,7 @@ interface CostRange {
   maxCost: number;
 }
 
-/**
- * Cheapest and most expensive carrier cost per country, for the pricing overview: overall, and
- * from each country we call from. Every one of those has a price for every prefix, so the
- * cheapest of their maximums is the most a call there costs from the cheapest number.
- */
+/** Min and max carrier cost per country, overall and per origin, for the price overview. */
 export async function countryRanges(
   executor: Executor,
   excludePrefixes: Iterable<string> = [],

@@ -1,8 +1,7 @@
 # Edge server: TLS, security headers and routing. No access logs.
 {
 	admin off
-	# Caddy logs a failed request (502 while the API restarts, for example) with the client's
-	# address, URL and headers. Drop those loggers: nothing about visitors is written anywhere.
+	# Caddy logs failed requests with the client's address, URL and headers: drop those loggers.
 	log default {
 		exclude http.log.error http.handlers.reverse_proxy
 	}
@@ -24,9 +23,8 @@
 		Cross-Origin-Opener-Policy "same-origin"
 		Cross-Origin-Resource-Policy "same-origin"
 	}
-	# Removals on their own lines: a removal defers its whole block until the response is written,
-	# which would leave Caddy's own error pages (a 502 while the API restarts) without the headers
-	# above. Via is added by reverse_proxy.
+	# Removals on their own lines: inside a block they'd defer it until the response is written,
+	# leaving Caddy's own error pages without the headers above.
 	header -Server
 	header -Via
 }
@@ -58,8 +56,7 @@
 	import app
 }
 
-# The onion site. Tor forwards here; the port is never published. Plain HTTP (Tor encrypts it),
-# so no HSTS.
+# The onion site. Tor forwards here; the port is never published. Plain HTTP, so no HSTS.
 http://:8081 {
 	import headers
 	request_header X-Onion-Request 1

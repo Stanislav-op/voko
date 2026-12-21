@@ -1,19 +1,17 @@
-// Payment providers turn their own APIs and webhooks into these few events, and the payments
-// service applies the events to balances. Adding a provider means implementing this interface.
+// What a payment provider implements; the payments service applies its events.
 
 export type ProviderId = 'btcpay' | 'stripe' | 'fake';
 
 export interface CheckoutRequest {
-  /** Our random payment id, the only id of ours the provider sees. */
+  /** The only id of ours the provider sees. */
   paymentId: string;
   /** Whole cents, in micro-USD. */
   amountMicros: number;
   returnUrl: string;
   cancelUrl: string;
   description: string;
-  /** The visitor is on the onion site. */
   viaOnion: boolean;
-  /** BTCPay only: which coins the invoice takes. "other" pays its Bitcoin address through a swap. */
+  /** BTCPay only. "other" pays the BTC address through a swap. */
   coin?: Coin | undefined;
 }
 
@@ -21,7 +19,6 @@ export type Coin = 'monero' | 'bitcoin' | 'other';
 
 export interface Checkout {
   externalId: string;
-  /** Where to send the browser to pay. */
   url: string;
 }
 
@@ -45,10 +42,9 @@ export class WebhookSignatureError extends Error {
   override name = 'WebhookSignatureError';
 }
 
-/** A correctly signed webhook stamped too far from our time: usually the server's clock is off. */
+/** Correctly signed but stamped too far from our time: usually our clock is off. */
 export class WebhookClockError extends WebhookSignatureError {
   override name = 'WebhookClockError';
-  /** Our clock minus the webhook's, in seconds. */
   readonly offsetSecs: number;
 
   constructor(offsetSecs: number) {
@@ -61,15 +57,12 @@ export type Headers = Record<string, string | string[] | undefined>;
 
 export interface PaymentProvider {
   readonly id: ProviderId;
-  /** Cards can be charged back months later; crypto can't. This picks the daily spending cap. */
+  /** Cards can be charged back months later; this picks the daily cap. */
   readonly kind: 'card' | 'crypto';
   createCheckout(request: CheckoutRequest): Promise<Checkout>;
-  /** Checks the signature on the raw body, then says what happened. Unrelated events give []. */
+  /** Verifies the signature first. Unrelated events give []. */
   parseWebhook(rawBody: Buffer, headers: Headers): Promise<PaymentEvent[]>;
-  /**
-   * What the provider says about a checkout now, for providers whose missed webhooks are not
-   * retried for long: a top-up still pending after a while is checked with it.
-   */
+  /** For providers that don't retry webhooks for long: checks a top-up still pending. */
   checkPayment?: (externalId: string) => Promise<PaymentEvent[]>;
 }
 

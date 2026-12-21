@@ -1,6 +1,4 @@
-// Self-hosted ALTCHA proof-of-work (no third-party service, no tracking). The signing keys are
-// generated at start-up and never stored: after a restart old challenges simply fail and the
-// browser solves a new one, so the in-memory replay guard never has a gap.
+// Self-hosted ALTCHA. Signing keys live in memory only: after a restart old challenges just fail.
 import { createChallenge, randomInt, verifySolution, type Challenge } from 'altcha-lib';
 import { deriveKey } from 'altcha-lib/algorithms/pbkdf2';
 import { randomBytes } from 'node:crypto';
@@ -19,7 +17,6 @@ const PayloadSchema = z.object({
 });
 
 export interface AltchaOptions {
-  /** PBKDF2 iterations per attempt. */
   cost: number;
   /** The secret counter is picked from this range; the browser tries counters until it finds it. */
   counterRange?: [number, number];

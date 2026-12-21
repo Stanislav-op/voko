@@ -1,6 +1,4 @@
-// Call pricing and billing math. All amounts are integer micro-USD; durations are whole seconds.
-// The API and the dialer use the same functions, so the price and maximum call length shown
-// before a call are exactly what the server enforces.
+// Pricing and billing math in integer micro-USD and whole seconds, shared by the API and the dialer.
 
 export interface Increments {
   /** Minimum billed duration of an answered call, in seconds. */
@@ -14,9 +12,8 @@ export interface PriceRule {
   markupBp: number;
   /** Fixed per-minute platform cost added to the carrier rate before the markup. */
   fixedMicrosPerMin: number;
-  /** Floor for the sell price per minute. */
   minMicrosPerMin: number;
-  /** Prices are rounded up to a multiple of this, so they're easy to read: 10000 is whole cents. */
+  /** Prices round up to a multiple of this; 10000 is whole cents. */
   stepMicros: number;
 }
 
@@ -25,17 +22,14 @@ export const MIN_TIME_LIMIT_SECS = 30;
 
 const ceilDiv = (a: number, b: number): number => Math.floor((a + b - 1) / b);
 
-/**
- * Sell price per minute: (carrier cost + fixed cost) × markup, never below the minimum, rounded up
- * to the step.
- */
+/** (carrier cost + fixed cost) × markup, at least the minimum, rounded up to the step. */
 export function sellPricePerMin(costMicrosPerMin: number, rule: PriceRule): number {
   const marked = ceilDiv((costMicrosPerMin + rule.fixedMicrosPerMin) * rule.markupBp, 10_000);
   const step = Math.max(rule.stepMicros, 1);
   return ceilDiv(Math.max(marked, rule.minMicrosPerMin), step) * step;
 }
 
-/** The billing increments for a prefix: the carrier's when the rate deck has them, else ours. */
+/** The deck's increments for a prefix, else ours. */
 export function effectiveIncrements(
   prefixIncrements: { minSecs: number | null; incrementSecs: number | null },
   defaults: Increments,
@@ -46,10 +40,7 @@ export function effectiveIncrements(
   };
 }
 
-/**
- * Billed seconds for a call that lasted `durationSecs` after being answered: the minimum, then
- * whole increments counted from it, as carriers bill (20/6 bills a 21 s call as 26 s).
- */
+/** Billed seconds: the minimum, then whole increments (20/6 bills 21 s as 26 s). */
 export function billableSecs(durationSecs: number, inc: Increments): number {
   if (durationSecs <= 0) return 0;
   const secs = Math.ceil(durationSecs);
@@ -57,21 +48,16 @@ export function billableSecs(durationSecs: number, inc: Increments): number {
   return inc.minSecs + ceilDiv(secs - inc.minSecs, inc.incrementSecs) * inc.incrementSecs;
 }
 
-/** Cost of `billedSecs` at `pricePerMin`, rounded up to the next micro-USD. */
+/** Rounded up to the next micro-USD. */
 export function costMicros(billedSecs: number, pricePerMin: number): number {
   return ceilDiv(billedSecs * pricePerMin, 60);
 }
 
-/** Cost of a call that lasted `durationSecs`. */
 export function callCost(durationSecs: number, pricePerMin: number, inc: Increments): number {
   return costMicros(billableSecs(durationSecs, inc), pricePerMin);
 }
 
-/**
- * The longest call `available` micro-USD pays for: a whole number of increments, at least the
- * carrier's 30 s minimum and our minimum billed duration, capped at `capSecs`. Returns 0 when the
- * balance doesn't cover the shortest possible call.
- */
+/** Longest call `available` pays for, in whole increments; 0 if it can't pay the shortest. */
 export function maxDurationSecs(
   available: number,
   pricePerMin: number,

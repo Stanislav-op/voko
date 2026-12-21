@@ -1,13 +1,5 @@
-// Calls: authorization, setup, the carrier's events and billing. The browser never hands a number
-// to the carrier. It logs in with a receive-only credential; we dial it, then dial the destination
-// and bridge the two. Every limit is checked here, before the first leg exists.
-//
-// Nothing about a call is ever written to disk. Live calls are kept in memory only: the number is
-// forgotten as soon as it's dialed, and the rest minutes after the call ends (up to an hour while
-// the carrier still owes us the destination's hang-up). Only the balance change reaches the
-// database. A crash forgets live calls (they go unbilled); a normal stop ends and bills them first
-// (shutdown). Nothing about past calls is kept either, except, for accounts under the card limit,
-// one number: what they spent today.
+// Calls live in memory only. The browser gets a receive-only login: we ring it, then dial the
+// destination and bridge the two.
 import {
   billableSecs,
   callCost,
@@ -35,21 +27,18 @@ import { findRates, priceRate, rateTable, staleDays, staleWarning, type RateTabl
 type Status = 'connecting' | 'dialing' | 'answered' | 'ending' | 'completed' | 'failed' | 'cancelled';
 type Outcome = 'completed' | 'failed' | 'cancelled';
 
-/** A call the server is handling, in memory only. */
 export interface LiveCall {
   id: string;
   accountId: string;
   status: Status;
-  /** E.164, only until the destination is dialed. */
+  /** Cleared once dialed. */
   destination: string | null;
   country: string | null;
-  /** Our number the destination sees. */
   callerId: string;
   priceMicrosPerMin: number;
   minSecs: number;
   incrementSecs: number;
   maxDurationSecs: number;
-  /** Credit set aside while it runs. */
   reservedMicros: number;
   credentialId: string | null;
   sipUsername: string | null;
@@ -59,46 +48,34 @@ export interface LiveCall {
   createdAt: Date;
   answeredAt: Date | null;
   endedAt: Date | null;
-  /**
-   * When the carrier reported the destination's hang-up. A call closed before that (at its time
-   * limit, a hang-up from our side, a stop) is billed to our guess, then billed again to this.
-   */
+  /** The carrier's hang-up time. A call closed before it is billed to a guess, then rebilled. */
   destinationEndedAt: Date | null;
   billedSecs: number | null;
   costMicros: number | null;
   hangupCause: string | null;
-  /** Set while it is being billed, so it is billed once. */
   billing: boolean;
-  /** Under the card limit when it started: its charges count toward today's spending. */
+  /** Counts toward the card daily cap. */
   capped: boolean;
 }
 
 const FINAL: readonly Status[] = ['completed', 'failed', 'cancelled'];
 const isFinal = (call: LiveCall): boolean => FINAL.includes(call.status);
-/** Hung up from the caller's side, or over. */
 const isEnding = (call: LiveCall): boolean => call.status === 'ending' || isFinal(call);
-/** A finished call stays this long, so the call screen can show its cost; then it's forgotten. */
+/** Ended calls stay this long so the call screen can show the cost. */
 const ENDED_CALL_KEEP_MS = 600_000;
-/**
- * ...or this long while the carrier still owes an event that changes its bill, so a late one still
- * counts. Telnyx retries failed deliveries but doesn't say for how long.
- */
+/** ...or this long while an event is owed: Telnyx doesn't say how long it retries. */
 const OWED_EVENT_KEEP_MS = 3_600_000;
-/** A leg can't outlive the carrier's 4 h time limit: a hang-up isn't retried after this. */
+/** Past Telnyx's 4 h leg limit. */
 const STRAY_LEG_KEEP_MS = 5 * 3_600_000;
-/** How long carrier event ids are remembered, so a redelivered event is applied once. */
 const SEEN_EVENT_MS = 24 * 3_600_000;
 
-/** How long the browser leg may ring before we give up on it. */
 const BROWSER_RING_SECS = 20;
 /** The carrier's cut-off can land a second late, and one extra second bills a whole increment. */
 const TIME_LIMIT_MARGIN_SECS = 3;
-/** A prepared credential needs this much life left to be used for a call. */
 const PREPARED_MIN_LEFT_MS = 60_000;
 const MAX_PREPARED_PER_ACCOUNT = 2;
-/** Hang-up causes that mean the destination had answered (its answer event may still be on its way). */
+/** Causes that mean the destination answered, even if its answer event hasn't arrived. */
 const ANSWERED_CAUSES = new Set(['normal_clearing', 'time_limit']);
-/** The destination leg while it is being dialed. */
 const PENDING = 'pending';
 
 export interface CallServiceDeps {
@@ -106,7 +83,6 @@ export interface CallServiceDeps {
   config: Config;
   lists: NumberLists;
   telephony: TelephonyProvider | null;
-  /** Our numbers, E.164: calls go out from these. */
   callerNumbers: string[];
   log: FastifyBaseLogger;
 }
@@ -118,11 +94,9 @@ interface Destination {
   description: string;
   priceMicrosPerMin: number;
   increments: Increments;
-  /** Country of our number it is priced from and goes out from; '' when we have none. */
+  /** Country the call goes out from; '' without numbers. */
   origin: string;
-  /** Our numbers in that country the rates were priced for: the call goes out from one of them. */
   callers: string[];
-  /** The price from each country we have numbers in that can call it, cheapest first. */
   prices: Array<{ from: string; priceMicrosPerMin: number }>;
 }
 
@@ -140,30 +114,24 @@ export function createCallService(deps: CallServiceDeps) {
   const pepper = config.SERVER_PEPPER;
   const live = new Map<string, LiveCall>();
   const seenEvents = new Map<string, number>();
-  /** Events being handled right now. */
   const handling = new Set<string>();
-  /** Legs the carrier wouldn't hang up, with when it first failed: the sweeper tries again. */
+  /** Legs that failed to hang up, with the first failure time. The sweeper retries. */
   const strays = new Map<string, number>();
-  /** Credentials the carrier wouldn't delete: the cleanup job tries again. */
   const staleCredentials = new Set<string>();
   const prepared = new Map<string, Prepared>();
-  /** Spending today (UTC) of accounts under the card limit. Nothing else about their calls. */
+  /** Today's spend of card-capped accounts. Nothing else about their calls. */
   const cardSpent = new Map<string, { day: number; micros: number }>();
   const attempts = new Map<string, number[]>();
   let callbacks: number[] = [];
-  /** Set once the server is stopping: no new call starts, so every live one can be billed. */
   let stopping = false;
-  /** What the carrier setup check found last time (the server doesn't start unless it's empty). */
   let setupProblems: string[] = [];
 
-  /** Our numbers: a call is priced by the country of the number it goes out from. */
   const callerIds = deps.callerNumbers.flatMap((e164) => {
     const country = countryForPrefix(e164.slice(1));
     return country ? [{ e164, country }] : [];
   });
 
-  // What the last rate import was priced for, re-read at most once a minute: the import runs in
-  // another process.
+  // Re-read at most once a minute: the import runs in another process.
   let imported: { at: number; table: Promise<RateTable> } | null = null;
   const importedTable = (): Promise<RateTable> => {
     if (!imported || Date.now() - imported.at > 60_000) {
@@ -175,24 +143,16 @@ export function createCallService(deps: CallServiceDeps) {
     }
     return imported.table;
   };
-  /**
-   * Our numbers calls may go out from: only those the rates were priced for, in a country they
-   * have prices for. Another number may cost more (carriers price some number ranges higher), and
-   * rates for any caller don't say what any of them costs.
-   */
+  /** Only numbers the rates were priced for: another may cost more. */
   const pricedCallers = async (): Promise<Array<{ e164: string; country: string }>> => {
     const table = await importedTable();
     return callerIds.filter((n) => table.callerNumbers?.has(n.e164) && table.origins.has(n.country));
   };
-  /** Countries calls can go out from. */
   const pricedOrigins = async (): Promise<string[]> => [
     ...new Set((await pricedCallers()).map((n) => n.country)),
   ];
-  /** Countries a caller can pick a number from. */
   const callerCountries = async (): Promise<string[]> =>
     config.CALLER_ID_MODE === 'number' ? pricedOrigins() : [];
-
-  // ---------- helpers ----------
 
   const carrier = (): TelephonyProvider => {
     if (!telephony) throw new HttpError(503, 'calls_unavailable', 'Calling isn’t set up on this server.');
@@ -204,7 +164,6 @@ export function createCallService(deps: CallServiceDeps) {
       throw new HttpError(503, 'server_stopping', 'The server is restarting. Try again in a minute.');
   };
 
-  /** No browser gets a login while the carrier setup could let one place calls itself. */
   const notPaused = (): void => {
     if (setupProblems.length)
       throw new HttpError(503, 'calls_paused', 'Calling is paused on this server. Try again later.');
@@ -213,7 +172,7 @@ export function createCallService(deps: CallServiceDeps) {
   const hmac = (label: string, value: string): Buffer =>
     createHmac('sha256', pepper).update(`${label}:${value}`).digest();
 
-  /** The code the browser must see on our call before it answers. Derived, so never stored. */
+  /** Derived, so never stored. */
   const answerCode = (callId: string): string => hmac('answer-code', callId).toString('hex').slice(0, 32);
 
   const checkPicked = async (from: string | undefined): Promise<void> => {
@@ -222,7 +181,6 @@ export function createCallService(deps: CallServiceDeps) {
     }
   };
 
-  /** Opening the dialer (a browser login) and calling share one allowance per minute. */
   const limit = (accountId: string): void => {
     const now = Date.now();
     const recent = (attempts.get(accountId) ?? []).filter((t) => now - t < 60_000);
@@ -233,7 +191,6 @@ export function createCallService(deps: CallServiceDeps) {
     attempts.set(accountId, recent);
   };
 
-  /** Best effort; a leg the carrier won't hang up is tried again by the sweeper. */
   async function hangUp(legId: string): Promise<void> {
     if (!telephony) return;
     try {
@@ -244,7 +201,6 @@ export function createCallService(deps: CallServiceDeps) {
     }
   }
 
-  /** Best effort; true when it's gone. One the carrier won't delete is tried again by the cleanup job. */
   async function dropCredential(credentialId: string): Promise<boolean> {
     if (!telephony) return false;
     try {
@@ -260,7 +216,6 @@ export function createCallService(deps: CallServiceDeps) {
 
   const realLeg = (legId: string | null): string | null => (legId && legId !== PENDING ? legId : null);
 
-  /** The account's calls that haven't ended yet. */
   const activeCalls = (accountId: string): LiveCall[] =>
     [...live.values()].filter((c) => c.accountId === accountId && !isFinal(c));
 
@@ -270,7 +225,6 @@ export function createCallService(deps: CallServiceDeps) {
     return call;
   };
 
-  /** The number to call and its price from the picked country, else from our cheapest number. */
   async function resolveDestination(
     to: string,
     country: string | undefined,
@@ -295,7 +249,7 @@ export function createCallService(deps: CallServiceDeps) {
     const from = callers ? [...new Set(callers.map((n) => n.country))] : [''];
     const options = from.flatMap((origin) => {
       const rate = found.get(origin);
-      // Above the cap a destination is refused: a deck mistake or a fraud range, not a call to sell.
+      // Above the cap: a deck mistake or a fraud range.
       if (!rate || rate.costMicrosPerMin > config.MAX_COST_PER_MIN_USD) return [];
       const priced = priceRate(rate, config);
       return [{ origin, priced, local: origin === (parsed.country ?? priced.country) }];
@@ -335,7 +289,6 @@ export function createCallService(deps: CallServiceDeps) {
   }
   type Account = Awaited<ReturnType<typeof loadAccount>>;
 
-  /** Why this account can't call at all right now, if it can't. */
   const refusal = (account: Account): HttpError | null => {
     if (account.status === 'banned')
       return new HttpError(403, 'account_banned', 'This account has been closed.');
@@ -356,7 +309,6 @@ export function createCallService(deps: CallServiceDeps) {
     return entry?.day === today() ? entry.micros : 0;
   };
 
-  /** What the account may spend on a new call: balance and daily cap, minus live reservations. */
   function availableMicros(accountId: string, account: Account): number {
     const reserved = activeCalls(accountId).reduce((sum, c) => sum + c.reservedMicros, 0);
     let available = account.balanceMicros - reserved;
@@ -391,7 +343,7 @@ export function createCallService(deps: CallServiceDeps) {
     if (await dropCredential(call.credentialId)) call.credentialDeletedAt = new Date();
   }
 
-  /** Both legs at once, so a slow carrier delays the bill that follows only once. */
+  /** Both at once, so a slow carrier delays the bill only once. */
   async function hangupLegs(call: LiveCall): Promise<void> {
     const legs = [realLeg(call.aLegId), realLeg(call.bLegId)].filter((leg) => leg !== null);
     await Promise.all(legs.map(hangUp));
@@ -402,10 +354,7 @@ export function createCallService(deps: CallServiceDeps) {
     incrementSecs: call.incrementSecs,
   });
 
-  /**
-   * Brings the call's charge to what `billed` seconds cost, never more than its reservation or the
-   * balance: takes the difference, or refunds it. Returns the new charge.
-   */
+  /** Brings the charge to what `billed` seconds cost, capped by the reservation and balance. */
   const charge = (call: LiveCall, billed: number): Promise<number> =>
     db.transaction(async (tx) => {
       const { balanceMicros } = await lockAccount(tx, call.accountId);
@@ -433,22 +382,16 @@ export function createCallService(deps: CallServiceDeps) {
       return charged + change;
     });
 
-  /** No destination leg to report a hang-up, or it was reported. */
   const endKnown = (call: LiveCall): boolean => !realLeg(call.bLegId) || call.destinationEndedAt !== null;
 
-  /** The bill ends at the destination's hang-up once the carrier reports it, else at our guess. */
   const billedEnd = (call: LiveCall, guess: Date): Date =>
     // A destination leg whose dial failed on our side was never bridged to the caller.
     realLeg(call.bLegId) && call.destinationEndedAt ? call.destinationEndedAt : guess;
 
-  /** The destination's hang-up, or the answer of a call it says was answered. */
   const owesEvent = (call: LiveCall): boolean =>
     !endKnown(call) || (call.status === 'completed' && !call.answeredAt);
 
-  /**
-   * Ends a call once: bills the answered time (from the destination's answer to its hang-up) in
-   * its increments, never more than the reservation or the balance, and releases the reservation.
-   */
+  /** Bills the answered time once and releases the reservation. */
   async function finalize(
     callId: string,
     end: { outcome: Outcome; cause: string; endedAt: Date },
@@ -464,7 +407,7 @@ export function createCallService(deps: CallServiceDeps) {
     try {
       cost = await charge(call, billed);
     } catch (err) {
-      // The account was deleted: there is nobody to bill. Make sure the call doesn't go on.
+      // Account deleted: nobody to bill, but the call must not go on.
       if (err instanceof AccountNotFoundError) {
         live.delete(callId);
         await hangupLegs(call);
@@ -488,10 +431,7 @@ export function createCallService(deps: CallServiceDeps) {
     await removeCredential(call);
   }
 
-  /**
-   * The destination's answer or hang-up arrived after the call was closed (events can arrive out
-   * of order, and a failed delivery is retried later): bill it again from the real times.
-   */
+  /** A late answer or hang-up (events arrive out of order or are retried): bill again. */
   async function rebill(call: LiveCall): Promise<void> {
     // Again if another one arrives while this bill is being changed.
     while (isFinal(call) && !call.billing && call.answeredAt && call.endedAt) {
@@ -520,12 +460,9 @@ export function createCallService(deps: CallServiceDeps) {
     }
   }
 
-  // ---------- carrier events ----------
-
   async function onBrowserAnswered(call: LiveCall, legId: string): Promise<void> {
     const provider = carrier();
-    // Claim the destination dial, so a repeated event can't dial twice. The number is forgotten in
-    // the same step: from here on only the carrier has it.
+    // Claim the dial so a repeated event can't dial twice, and forget the number.
     if (call.status !== 'dialing' || call.bLegId !== null || !call.destination) return;
     if (stopping) {
       await hangUp(legId);
@@ -552,21 +489,19 @@ export function createCallService(deps: CallServiceDeps) {
       log.error({ err, callId: call.id }, 'could not dial the destination');
       await hangUp(legId);
       await finalize(call.id, { outcome: 'failed', cause: 'dial_failed', endedAt: new Date() });
-      // The dial may have gone through anyway. If its leg's first event came in meanwhile, end it
-      // here; one that comes later finds the call over (onLegInitiated).
+      // The dial may have gone through anyway. A leg already reported ends here, a later one in
+      // onLegInitiated.
       const made = realLeg(call.bLegId);
       if (made) await hangUp(made);
       return;
     }
     if (call.bLegId === PENDING) call.bLegId = destinationLeg;
-    // The caller hung up while the destination was being dialed. (It may also have answered
-    // already, before the dial returned: that call goes on.)
+    // The caller hung up during the dial.
     if (call.bLegId !== destinationLeg || isEnding(call) || call.billing) await hangUp(destinationLeg);
-    // A credential can go as soon as the browser has answered: the call carries on without it.
+    // Not needed once the browser has answered.
     await removeCredential(call);
   }
 
-  /** The carrier made one of our legs: keep it if it's the one this call is waiting for. */
   async function onLegInitiated(call: LiveCall, legId: string, browser: boolean): Promise<void> {
     if (!isFinal(call)) {
       // Its dial hasn't returned yet (and may still fail): from now on hanging up reaches it.
@@ -574,7 +509,7 @@ export function createCallService(deps: CallServiceDeps) {
       else if (call.bLegId === PENDING) call.bLegId = legId;
       if (legId === (browser ? call.aLegId : call.bLegId)) return;
     }
-    // The call is over, for example because the dial timed out on our side but went through.
+    // Over, e.g. the dial timed out on our side but went through.
     await hangUp(legId);
   }
 
@@ -591,8 +526,7 @@ export function createCallService(deps: CallServiceDeps) {
       await finalize(call.id, { outcome: 'completed', cause: call.hangupCause, endedAt: call.endedAt });
       return;
     }
-    // Answered after the caller hung up, or while or after the call was closed: end the leg, bill
-    // the time (a bill being taken picks it up when it's done).
+    // Answered after the caller hung up or the call closed: end it and bill the time.
     await hangUp(legId);
     call.answeredAt = at;
     await rebill(call);
@@ -615,7 +549,7 @@ export function createCallService(deps: CallServiceDeps) {
   }
 
   async function onDestinationHangup(call: LiveCall, at: Date, cause: string): Promise<void> {
-    // Before anything waits: a bill being taken right now picks it up when it's done.
+    // Set first: a bill in progress picks it up.
     call.destinationEndedAt ??= at;
     const browser = realLeg(call.aLegId);
     if (browser) await hangUp(browser);
@@ -647,7 +581,6 @@ export function createCallService(deps: CallServiceDeps) {
     await provider.answerIncoming(legId);
   }
 
-  /** Pauses calls while the setup is unsafe (or can't be checked); logs when that changes. */
   async function checkSetup(provider: TelephonyProvider): Promise<void> {
     const problems = await provider
       .checkSetup()
@@ -669,7 +602,7 @@ export function createCallService(deps: CallServiceDeps) {
     if (!event.callId || !event.leg) return;
     const call = live.get(event.callId);
     if (!call) {
-      // A leg of a call we no longer know (its account was deleted, or the server restarted): end it.
+      // A leg of an unknown call (deleted account or restart): end it.
       if (event.type !== 'hangup') await hangUp(event.legId);
       return;
     }
@@ -678,8 +611,7 @@ export function createCallService(deps: CallServiceDeps) {
       case 'initiated':
         return onLegInitiated(call, event.legId, browser);
       case 'answered':
-        // Answered after the call was over, or while it's being closed: it must not stay up, and
-        // the destination must not be dialed.
+        // Answered after the call ended: hang up and don't dial the destination.
         if (browser && (isFinal(call) || call.billing)) return hangUp(event.legId);
         return browser
           ? onBrowserAnswered(call, event.legId)
@@ -693,7 +625,6 @@ export function createCallService(deps: CallServiceDeps) {
     }
   }
 
-  /** Ends a call from our side; the carrier's hang-up events then bill it. */
   async function endCall(call: LiveCall, cause = 'caller_cancelled'): Promise<void> {
     if (isFinal(call)) return;
     if (!call.aLegId) {
@@ -707,10 +638,7 @@ export function createCallService(deps: CallServiceDeps) {
     await hangupLegs(call);
   }
 
-  /**
-   * Ends a call from our side and bills it at once, to when it was ended. The destination's
-   * hang-up, when the carrier reports it, corrects that bill.
-   */
+  /** Bills at once; the carrier's hang-up corrects it later. */
   async function endAndBill(call: LiveCall, cause: string): Promise<void> {
     await endCall(call, cause);
     const answered = call.hangupCause !== null && ANSWERED_CAUSES.has(call.hangupCause);
@@ -721,14 +649,11 @@ export function createCallService(deps: CallServiceDeps) {
     });
   }
 
-  // ---------- public operations ----------
-
   return {
     enabled: telephony !== null,
     callerCountries,
     finalize,
 
-    /** What's wrong with the rate table, for the log: errors refuse calls, warnings don't. */
     async ratesProblems(): Promise<Array<{ level: 'error' | 'warn'; message: string }>> {
       if (!deps.callerNumbers.length) return [];
       const table = await importedTable();
@@ -757,13 +682,9 @@ export function createCallService(deps: CallServiceDeps) {
       return problems;
     },
 
-    /**
-     * Applies a carrier event once; false when it was applied before. A failed one isn't marked
-     * seen, so the carrier's retry runs it again.
-     */
+    /** False if already applied. A failed one isn't marked seen, so Telnyx's retry runs it. */
     async handle(event: TelephonyEvent): Promise<boolean> {
-      // A copy that comes while the first is still being handled gets a 503: Telnyx retries a 5xx
-      // (not a 4xx), so the event comes back if the first attempt fails.
+      // A copy while the first is still running gets a 503, so Telnyx retries it (not on a 4xx).
       // https://developers.telnyx.com/docs/voice/programmable-voice/voice-api-webhooks#response-codes
       if (handling.has(event.id)) {
         throw new HttpError(503, 'event_in_progress', 'This event is still being handled.');
@@ -779,10 +700,8 @@ export function createCallService(deps: CallServiceDeps) {
       return true;
     },
 
-    /** A live call, for tests. */
     get: (callId: string): LiveCall | undefined => live.get(callId),
 
-    /** Price and maximum length for a number, with the reason the account can't call it, if any. */
     async quote(
       accountId: string,
       input: { to: string; country?: string | undefined; from?: string | undefined },
@@ -798,9 +717,7 @@ export function createCallService(deps: CallServiceDeps) {
         e164: destination.e164,
         country: destination.country,
         description: destination.description,
-        /** Country of the number the call would go out from, when the caller can pick one. */
         from: countries.includes(destination.origin) ? destination.origin : null,
-        /** What a call to it costs from each country the caller can pick, cheapest first. */
         fromPrices: destination.prices.filter((p) => countries.includes(p.from)),
         priceMicrosPerMin: destination.priceMicrosPerMin,
         minSecs: destination.increments.minSecs,
@@ -816,7 +733,6 @@ export function createCallService(deps: CallServiceDeps) {
       };
     },
 
-    /** Logs the browser in ahead of a call, so pressing Call doesn't wait for it. */
     async prepare(accountId: string) {
       const provider = carrier();
       notStopping();
@@ -825,7 +741,7 @@ export function createCallService(deps: CallServiceDeps) {
       const account = await loadAccount(db, accountId, false);
       const blocked = refusal(account);
       if (blocked) throw blocked;
-      // A login only for an account that could pay for a call: at least a minute at the lowest price.
+      // Only for an account that can pay for a minute at the lowest price.
       if (availableMicros(accountId, account) < config.MIN_PRICE_PER_MIN_USD) {
         throw new HttpError(402, 'insufficient_credit', 'Add credit to start calling.');
       }
@@ -834,7 +750,7 @@ export function createCallService(deps: CallServiceDeps) {
         prepared.delete(id);
         void dropCredential(entry.credentialId);
       }
-      // The credential is named with the id the call will have, nothing else.
+      // Named with the future call id and nothing else.
       const id = randomUUID();
       let credential;
       try {
@@ -852,7 +768,6 @@ export function createCallService(deps: CallServiceDeps) {
       return { prepareId: id, token: credential.token, expiresAt: credential.expiresAt };
     },
 
-    /** Authorizes a call, reserves what it may cost and returns what the browser needs. */
     async start(
       accountId: string,
       input: {
@@ -949,7 +864,6 @@ export function createCallService(deps: CallServiceDeps) {
       };
     },
 
-    /** The browser is logged in: ring it. */
     async ready(accountId: string, callId: string): Promise<void> {
       const provider = carrier();
       notStopping();
@@ -971,7 +885,7 @@ export function createCallService(deps: CallServiceDeps) {
       } catch (err) {
         log.error({ err, callId }, 'could not dial the browser');
         await finalize(callId, { outcome: 'failed', cause: 'dial_failed', endedAt: new Date() });
-        // The dial may have gone through anyway: a leg its first event told us about meanwhile.
+        // The dial may have gone through anyway.
         await hangupLegs(call);
         throw new HttpError(502, 'provider_error', 'The phone network didn’t answer. Please try again.');
       }
@@ -982,12 +896,10 @@ export function createCallService(deps: CallServiceDeps) {
       }
     },
 
-    /** The caller hung up (or gave up before it rang). */
     async hangup(accountId: string, callId: string): Promise<void> {
       await endCall(ownCall(accountId, callId));
     },
 
-    /** "Log out everywhere": whoever was logged in must not keep a call going either. */
     async endCalls(accountId: string): Promise<void> {
       for (const call of activeCalls(accountId)) await endCall(call);
     },
@@ -1010,7 +922,6 @@ export function createCallService(deps: CallServiceDeps) {
       };
     },
 
-    /** Before an account is deleted: end its calls and credentials, best effort, and forget them. */
     async endAllFor(accountId: string): Promise<void> {
       cardSpent.delete(accountId);
       attempts.delete(accountId);
@@ -1026,7 +937,6 @@ export function createCallService(deps: CallServiceDeps) {
       }
     },
 
-    /** Before the server stops: end and bill every live call, since nothing about it survives. */
     async shutdown(): Promise<void> {
       stopping = true;
       // A call can still be mid-setup or mid-billing while this runs: go round until none is left.
@@ -1050,15 +960,10 @@ export function createCallService(deps: CallServiceDeps) {
       }
     },
 
-    /**
-     * Every 15 s: ends and bills the calls of accounts that can no longer call, ends calls whose
-     * events never came, hangs up legs the carrier wouldn't hang up before, and forgets calls that
-     * ended minutes ago. Safe to run twice at once.
-     */
+    /** Every 15 s. Safe to run twice at once. */
     async sweep(): Promise<number> {
-      // First, since `debit` waits for it (SETTLE_SECS in cli.ts). The admin tools run in another
-      // process and only change the database: when an account was banned or paused (`debit` pauses
-      // it while it takes credit back), end its calls and bill them straight away.
+      // First, since `debit` waits for it (SETTLE_SECS in cli.ts): end and bill the calls of accounts
+      // banned or paused from the CLI.
       const open = [...live.values()].filter((c) => !isEnding(c));
       let paused: LiveCall[] = [];
       if (open.length) {
@@ -1074,8 +979,7 @@ export function createCallService(deps: CallServiceDeps) {
 
       const now = Date.now();
       const ringingFor = (BROWSER_RING_SECS + config.RING_TIMEOUT_SECS + 90) * 1000;
-      // A destination leg still up may have answered, its answer event on the way: wait while the
-      // carrier says it's up (it can't outlive its ring time and time limit).
+      // It may have answered with the event still on its way: wait while Telnyx says it's up.
       const destinationUp = async (call: LiveCall): Promise<boolean> => {
         const leg = realLeg(call.bLegId);
         if (!leg || !telephony) return false;
@@ -1120,12 +1024,10 @@ export function createCallService(deps: CallServiceDeps) {
       for (const call of live.values()) {
         if (!isFinal(call) || !call.endedAt) continue;
         const keepMs = owesEvent(call) ? OWED_EVENT_KEEP_MS : ENDED_CALL_KEEP_MS;
-        // Kept while its destination is still up (and one sweep after): its hang-up bills the call
-        // to the real end.
+        // Kept while the destination is up: its hang-up bills to the real end.
         if (call.endedAt.getTime() < now - keepMs && !strays.has(call.bLegId ?? '')) live.delete(call.id);
       }
 
-      // Legs the carrier wouldn't hang up: again, until it says they're gone.
       const provider = telephony;
       if (provider) {
         await Promise.all(
@@ -1147,24 +1049,20 @@ export function createCallService(deps: CallServiceDeps) {
       return stuck.length + paused.length;
     },
 
-    /**
-     * Every few minutes: checks the carrier setup again (a change in its portal could let browser
-     * logins place calls), and deletes credentials that outlived their call or were never used.
-     */
+    /** Rechecks the Telnyx setup and deletes leftover credentials. */
     async cleanupCredentials(): Promise<number> {
       if (!telephony) return 0;
       await checkSetup(telephony);
       const now = Date.now();
       const ttl = config.TELNYX_CREDENTIAL_TTL_SECS * 1000;
-      // Over, or answered by the browser (the destination is only dialed after that), or expired.
+      // Over, answered by the browser, or expired.
       const leftovers = [...live.values()].filter(
         (c) =>
           c.credentialId !== null &&
           c.credentialDeletedAt === null &&
           (isFinal(c) || c.bLegId !== null || c.createdAt.getTime() < now - ttl),
       );
-      // Ones that failed before, outside a live call: a replaced, unused or stale login, or one
-      // of a deleted account.
+      // Earlier failures outside a live call.
       const retried = [...staleCredentials];
       for (const call of leftovers) await removeCredential(call);
       for (const [id, entry] of prepared) {

@@ -112,7 +112,7 @@ const post = (h: Harness, cookie: string, url: string, payload?: object) =>
 
 type Extra = { id?: string; occurredAt?: Date };
 
-/** Delivers a signed webhook; `hook` also expects it to be accepted. */
+/** `hook` also expects it to be accepted. */
 function send(h: Harness, type: string, payload: Record<string, unknown>, extra: Extra = {}) {
   const delivery = h.api.webhook(type, payload, extra);
   return h.app.inject({
@@ -152,10 +152,8 @@ async function ringing(h: Harness, cookie: string, to = UK_MOBILE, extra: object
   return { call, browserLeg, destinationLeg, leg };
 }
 
-/** The call as the server holds it, in memory. */
 const row = (h: Harness, id: string) => h.app.calls.get(id);
 
-/** Moves one of a live call's times into the past. */
 function ago(call: LiveCall | undefined, field: 'createdAt' | 'answeredAt' | 'endedAt', secs: number) {
   if (!call) throw new Error('no such call');
   call[field] = new Date(Date.now() - secs * 1000);

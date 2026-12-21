@@ -14,7 +14,7 @@ interface ErrorBody {
   error?: { code?: string; message?: string };
 }
 
-/** Calls our own API. Same-origin only; nothing is ever sent anywhere else. */
+/** Same-origin only. */
 export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   let response: Response;
   try {

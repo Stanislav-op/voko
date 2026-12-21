@@ -22,8 +22,7 @@ try {
 // Fail fast: a broken blocked-prefix or emergency list must stop the boot, not allow calls.
 const lists = loadNumberLists(config);
 
-// Migrations run before this, as another login (src/db/migrate.ts).
-// A request waits at most this long for the database, then fails instead of hanging.
+// Migrations ran already, as another login (src/db/migrate.ts). Queries give up after 10 s.
 const database = connectDatabase(config.DATABASE_URL, 10, 10_000);
 try {
   // In production the API's login may only read and write rows.

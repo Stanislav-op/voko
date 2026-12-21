@@ -5,7 +5,6 @@ import * as schema from './schema.ts';
 
 export type Db = NodePgDatabase<typeof schema>;
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
-/** Anything queries can run on: the pool or an open transaction. */
 export type Executor = Db | Tx;
 
 export interface Database {
@@ -13,7 +12,7 @@ export interface Database {
   pool: pg.Pool;
 }
 
-/** `statementTimeoutMs` stops a statement (or its wait for a lock) so a stuck database fails fast. */
+/** `statementTimeoutMs` makes a stuck database fail fast. */
 export function connectDatabase(url: string, max = 10, statementTimeoutMs = 0): Database {
   const pool = new pg.Pool({
     connectionString: url,
@@ -23,9 +22,8 @@ export function connectDatabase(url: string, max = 10, statementTimeoutMs = 0): 
     // and a failing statement's values are never written to the database's log.
     options: `-c DateStyle=ISO -c TimeZone=UTC -c log_parameter_max_length_on_error=0 -c statement_timeout=${statementTimeoutMs}`,
   });
-  // A connection that drops (a database restart, a network blip) is reported here; without a
-  // listener Node would exit, and every live call, which exists only in memory, would be lost.
-  // The pool only listens on idle connections, so connections in use get their own listener.
+  // Without a listener a dropped connection would crash Node and lose every live call. The pool
+  // listens only on idle connections, so ones in use get their own.
   const lost = (err: Error): void => {
     console.error(scrub(`Database connection lost: ${err.message}`));
   };

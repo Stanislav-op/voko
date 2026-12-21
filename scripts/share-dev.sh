@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Shows the development site to someone else for a while, through a temporary Cloudflare address.
-# Needs cloudflared. Anyone with the address can use the site, test payments included, until you
-# press Ctrl+C.
+# Shares the dev site through a temporary Cloudflare address (needs cloudflared) until Ctrl+C.
+# Anyone with the address can use it, test payments included.
 set -euo pipefail
 
 command -v cloudflared >/dev/null || {

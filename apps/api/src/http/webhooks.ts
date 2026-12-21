@@ -1,9 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify';
 
-/**
- * Says, at most once a minute, that a provider refused to trust our time: its webhooks are only
- * accepted within 5 minutes of our clock, and every refused one is lost.
- */
+/** Logs at most once a minute that a provider refused our time; those webhooks are lost. */
 export function clockWarning(provider: string, now: () => number = Date.now) {
   let last = Number.NEGATIVE_INFINITY;
   return (log: FastifyBaseLogger, offsetSecs: number): void => {

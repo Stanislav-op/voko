@@ -4,7 +4,7 @@ import { createFakePayments } from './fake.ts';
 import { createStripe } from './stripe.ts';
 import type { PaymentProvider } from './types.ts';
 
-/** The payment providers this instance has enabled, in the order the top-up page lists them. */
+/** In the order the top-up page lists them. */
 export function paymentProviders(config: Config): PaymentProvider[] {
   const providers: PaymentProvider[] = [];
   // The config check guarantees these are set when a provider is enabled.

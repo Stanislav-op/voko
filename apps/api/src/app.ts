@@ -24,11 +24,8 @@ import type { TelephonyProvider } from './providers/telephony/types.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
-    /** The calls service, for the background jobs. */
     calls: CallService;
-    /** The enabled payment providers, for the background jobs. */
     payments: readonly PaymentProvider[];
-    /** The VPN lists, refreshed by the background jobs. */
     vpn: VpnCheck;
   }
 }
@@ -39,13 +36,12 @@ export interface AppDeps {
   lists: NumberLists;
   /** Tests inject one with a fake clock. */
   altcha?: Altcha;
-  /** Where logs go; tests pass a capturing stream. Defaults to stdout. */
+  /** Tests pass a capturing stream. */
   logStream?: Writable;
-  /** Defaults to the providers enabled in the config; tests pass stand-ins. */
+  /** Tests pass stand-ins. */
   payments?: PaymentProvider[];
-  /** Defaults to the carrier in the config (null: calls off); tests pass a stand-in. */
+  /** null: calls off. */
   telephony?: TelephonyProvider | null;
-  /** Defaults to the lists in the config; tests pass their own. */
   vpn?: VpnCheck;
 }
 
@@ -56,17 +52,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     trustProxy: config.TRUST_PROXY,
     genReqId: () => randomUUID(),
     requestIdHeader: false,
-    // A line per request would be a history of visits (the call screen polls once a second).
-    // Only failures are logged.
+    // Only failures: a line per request would be a visit history.
     logController: new LogController({ disableRequestLogging: true }),
     bodyLimit: 64 * 1024,
     // A client that sends its request a byte at a time can't hold a connection open for long.
     requestTimeout: 30_000,
-    // Longer than Caddy keeps an idle upstream connection (2 minutes), so Caddy never reuses a
-    // connection the API has just closed.
+    // Longer than Caddy's idle upstream timeout (2 min), so it never reuses a closed connection.
     keepAliveTimeout: 125_000,
-    // A malformed URL or an over-long parameter: answer like every other error, without echoing
-    // the URL back.
+    // Malformed URLs answer like any error, without echoing the URL.
     frameworkErrors: (_error, _request, reply: FastifyReply) => {
       void reply
         .code(400)
@@ -93,8 +86,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(cookie);
   await app.register(rateLimit, {
     global: false,
-    // No counters in responses: visitors who share a bucket (all onion visitors do) would see
-    // each other's attempts.
+    // No counters: visitors sharing a bucket (all onion visitors) would see each other's attempts.
     addHeadersOnExceeding: {
       'x-ratelimit-limit': false,
       'x-ratelimit-remaining': false,
@@ -114,7 +106,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/api/health', () => ({ status: 'ok' }));
   const providers = deps.payments ?? paymentProviders(config);
   const telephony = deps.telephony === undefined ? telephonyProvider(config) : deps.telephony;
-  // Calls go out from the numbers assigned to our calls at the carrier, read once at start.
+  // Read once at start.
   const callerNumbers = telephony ? await telephony.callerNumbers() : [];
   const calls = createCallService({ db, config, lists: deps.lists, telephony, callerNumbers, log: app.log });
   app.decorate('calls', calls);

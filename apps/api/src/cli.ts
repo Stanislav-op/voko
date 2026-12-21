@@ -1,5 +1,4 @@
-// Admin command line. There is deliberately no web admin panel.
-// Run inside the API container: node src/cli.ts <command> [options]   (help lists the commands)
+// Admin command line (no web admin panel). In the API container: node src/cli.ts help
 import { formatDecimal, formatUsd, maxDurationSecs, parseUsd } from '@app/shared';
 import { countryForPrefix, matchPrefix, parseDialInput } from '@app/shared/phone';
 import { and, eq, gte, lte, or, sql } from 'drizzle-orm';
@@ -26,23 +25,18 @@ export interface CliContext {
   db: Db;
   config: Config;
   lists: NumberLists;
-  /** Our numbers (E.164), for decks that price a call by the caller's number. */
   callerNumbers: () => Promise<string[]>;
   out: (line: string) => void;
-  /** Waits while the API ends and bills the calls of an account `debit` paused. */
   settle: () => Promise<void>;
 }
 
 /**
- * How long `debit` keeps an account paused before taking credit. The API's sweep starts every 15 s
- * (a start is skipped while the one before still runs). Its first step hangs up the paused
- * account's calls (a carrier request times out after 10 s) and bills them at once, without waiting
- * for the carrier's events: within 15 + 10 s and the bill, or 30 + 10 s and the bill after a sweep
- * that a slow carrier kept busy for up to 30 s. The carrier's report of the real end corrects it.
+ * How long `debit` keeps an account paused before taking credit: two API sweeps (every 15 s) plus
+ * a carrier timeout (10 s) each, with margin.
  */
 export const SETTLE_SECS = 60;
 
-/** Larger credits and debits need --force: a typo such as 5000 for 50.00 is caught. */
+/** Larger amounts need --force, so 5000 typed for 50.00 is caught. */
 const MAX_ADJUST_MICROS = 1_000_000_000;
 
 class UsageError extends Error {
@@ -74,7 +68,7 @@ Reports
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^[1-9]\d{3}-\d{2}-\d{2}$/;
 
-/** A real day: 2026-02-31 is refused rather than read as March 3. */
+/** 2026-02-31 is refused, not read as March 3. */
 const isDay = (value: string): boolean =>
   DAY.test(value) && new Date(Date.parse(`${value}T00:00:00Z`) || 0).toISOString().startsWith(value);
 
@@ -119,9 +113,8 @@ async function ratesImport(ctx: CliContext, args: string[], dryRun: boolean, for
   } catch {
     throw new UsageError(`Can't read ${file}. Check the file's name (ls ~/Downloads/*.csv lists them).`);
   }
-  // Carriers can price a destination by the caller's number: one set of rates per country we
-  // call from, or one for any caller while we have no numbers. The numbers are recorded with the
-  // rates, and the API calls only from those.
+  // One set of rates per country we call from (carriers can price by the caller's number), or one
+  // for any caller without numbers.
   const numbers: string[] = [];
   const byCountry = new Map<string, string[]>();
   for (const number of await ctx.callerNumbers()) {
@@ -181,7 +174,7 @@ async function ratesImport(ctx: CliContext, args: string[], dryRun: boolean, for
     return;
   }
   const next = decks.flatMap((deck) => deck.rows.map((row) => ({ ...row, origin: deck.origin })));
-  // A cut-off download or the wrong file would quietly leave most destinations without a price.
+  // A cut-off download or the wrong file would quietly drop most prices.
   const current = (await rateTable(ctx.db)).rows;
   if (next.length < current / 2 && !force) {
     throw new UsageError(
@@ -265,7 +258,7 @@ async function adjust(ctx: CliContext, id: string, amount: number): Promise<void
         amountMicros: amount,
         revenue: [{ provider: 'admin', kind: 'admin_adjust', amountMicros: amount }],
       });
-      // Credit added by hand counts as a top-up, so the account can call (days only, like payments).
+      // Counts as a top-up, so the account can call (dates only, like payments).
       if (amount > 0) {
         await tx
           .update(accounts)
@@ -287,21 +280,19 @@ async function adjust(ctx: CliContext, id: string, amount: number): Promise<void
 }
 
 /**
- * A live call's credit is set aside only in the API's memory, and taking it from under the call
- * would leave the call unbilled. So pause the account first: the API ends and bills its calls,
- * then the credit is taken and the account is active again.
+ * Credit for a live call is held only in the API's memory. Pause the account first so the API ends
+ * and bills its calls, then take the credit and unpause.
  */
 async function debit(ctx: CliContext, id: string, amount: number): Promise<void> {
   const held = and(eq(accounts.status, 'flagged'), eq(accounts.statusReason, DEBIT_HOLD));
-  // Every run on this account holds this lock until it ends (a run that is killed loses it with
-  // its connection), so only the last run to end lifts the hold.
+  // Each run holds this lock until it ends (or its connection dies), so only the last one unpauses.
   const lock = sql`${BigInt.asIntN(64, BigInt(`0x${id.replace(/-/g, '').slice(0, 16)}`)).toString()}::bigint`;
   let paused = false;
   try {
-    // Open for the whole run, but with no row locks: those would stop the API billing the call.
+    // No row locks: those would stop the API billing the call.
     await ctx.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock_shared(${lock})`);
-      // Also takes over the hold of another run, still waiting or killed during its wait.
+      // Also takes over the hold of another run, waiting or killed.
       const updated = await ctx.db
         .update(accounts)
         .set({ status: 'flagged', statusReason: DEBIT_HOLD })
@@ -416,7 +407,6 @@ async function revenue(
   }
 }
 
-/** Runs one command. Returns the process exit code. */
 export async function runCli(argv: string[], ctx: CliContext): Promise<number> {
   let parsed;
   try {
@@ -493,8 +483,7 @@ export async function runCli(argv: string[], ctx: CliContext): Promise<number> {
       ctx.out(err.message);
       return 1;
     }
-    // The database may have committed the change before the connection dropped: running the
-    // command again blindly could credit or debit twice.
+    // The change may have committed before the connection dropped: a blind retry could apply it twice.
     const lost = (command === 'credit' || command === 'debit') && connectionLost(err);
     if (lost) {
       ctx.out(
@@ -506,7 +495,6 @@ export async function runCli(argv: string[], ctx: CliContext): Promise<number> {
   }
 }
 
-/** The connection error behind `err` (Drizzle wraps it), or null for any other error. */
 function connectionLost(err: unknown): string | null {
   for (let e = err; e instanceof Error; e = e.cause) {
     const code = 'code' in e && typeof e.code === 'string' ? e.code : '';
@@ -530,7 +518,7 @@ if (import.meta.main) {
       lists: loadNumberLists(config),
       callerNumbers: async () => (await telephonyProvider(config)?.callerNumbers()) ?? [],
       out: (line) => console.log(line),
-      // Ctrl-C or a dropped session during the wait still lifts the hold, and takes nothing.
+      // Ctrl-C or a dropped session still unpauses, and takes nothing.
       settle: () =>
         new Promise<void>((resolve, reject) => {
           const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;

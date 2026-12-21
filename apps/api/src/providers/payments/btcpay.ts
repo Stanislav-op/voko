@@ -1,7 +1,6 @@
-// BTCPay Server through its Greenfield API.
-// API: https://docs.btcpayserver.org/API/Greenfield/v1/
-// Webhooks: https://docs.btcpayserver.org/FAQ/General/#how-to-create-a-webhook
-// Integration guide: https://docs.btcpayserver.org/Development/ecommerce-integration-guide/
+// BTCPay Server, Greenfield API.
+// https://docs.btcpayserver.org/API/Greenfield/v1/
+// https://docs.btcpayserver.org/FAQ/General/#how-to-create-a-webhook
 import { formatDecimal, parseUsd } from '@app/shared';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
@@ -14,12 +13,11 @@ import {
 } from './types.ts';
 
 export interface BtcpayOptions {
-  /** The public URL: BTCPay builds checkout links from the host it was called on. */
+  /** Public URL: BTCPay builds checkout links from the host it was called on. */
   url: string;
   storeId: string;
   apiKey: string;
   webhookSecret: string;
-  /** The same server's onion address, for visitors on the onion site. */
   onionUrl?: string | undefined;
   fetch?: typeof fetch;
 }
@@ -38,8 +36,7 @@ const InvoicePaymentMethods = z.array(
 );
 
 /**
- * Payment method ids per coin (BTCPay 2.x: "<CODE>-CHAIN", "-LN"; the Monero plugin uses CHAIN).
- * BTCPay drops any the store hasn't enabled.
+ * BTCPay 2.x ids ("BTC-CHAIN", "BTC-LN"; Monero uses CHAIN). Ones the store hasn't enabled drop out.
  * https://github.com/btcpayserver/btcpayserver/blob/master/BTCPayServer/Payments/PaymentTypes.cs
  */
 const PAYMENT_METHODS: Record<Coin, string[]> = {
@@ -49,9 +46,8 @@ const PAYMENT_METHODS: Record<Coin, string[]> = {
 };
 
 /**
- * Trocador's AnonPay page: the visitor swaps any coin it lists into exactly the invoice's Bitcoin
- * amount, sent to the invoice's address. Only exchanges with Trocador's top KYC rating (A), and no
- * paying in Bitcoin there (that's the Bitcoin option). https://trocador.app/anonpaydocumentation
+ * Swaps any coin into the invoice's exact BTC amount, only through exchanges rated A for KYC.
+ * https://trocador.app/anonpaydocumentation
  */
 export function trocadorUrl(address: string, amountBtc: string, description: string): string {
   const query = new URLSearchParams({
@@ -77,7 +73,6 @@ export function createBtcpay(options: BtcpayOptions): PaymentProvider {
   const api = `${options.url.replace(/\/+$/, '')}/api/v1`;
   const store = `/stores/${encodeURIComponent(options.storeId)}`;
 
-  /** A Greenfield call; paths start with `store` unless the endpoint isn't store-scoped. */
   const request = async (path: string, body?: unknown): Promise<unknown> => {
     const response = await http(`${api}${path}`, {
       method: body === undefined ? 'GET' : 'POST',
@@ -100,7 +95,7 @@ export function createBtcpay(options: BtcpayOptions): PaymentProvider {
     }
   };
 
-  /** The invoice as BTCPay reports it now, as an event; none while it's open or unknown. */
+  /** The invoice as BTCPay reports it now; nothing while it's open or unknown. */
   const current = async (invoiceId: string): Promise<PaymentEvent[]> => {
     const found = await request(`${store}/invoices/${encodeURIComponent(invoiceId)}`);
     if (found === null) return [];
@@ -132,7 +127,7 @@ export function createBtcpay(options: BtcpayOptions): PaymentProvider {
           itemDesc: checkout.description,
         },
         checkout: {
-          // Without a coin, the store offers everything it has enabled.
+          // Without a coin, the store offers all it has enabled.
           ...(checkout.coin ? { paymentMethods: PAYMENT_METHODS[checkout.coin] } : {}),
           // A swap needs the address now, even if the store creates them only when asked.
           ...(checkout.coin === 'other' ? { lazyPaymentMethods: false } : {}),
@@ -140,15 +135,13 @@ export function createBtcpay(options: BtcpayOptions): PaymentProvider {
           redirectAutomatically: true,
           // Settled only when paid in full, whatever tolerance the store allows.
           paymentTolerance: 0,
-          // Settled after one confirmation, whatever the store's speed policy: an unconfirmed
-          // transaction can still be replaced by one that pays someone else. The Monero plugin
-          // follows it unless its own threshold is set.
+          // One confirmation, whatever the store's speed policy: an unconfirmed transaction can be replaced.
+          // The Monero plugin follows it unless its own threshold is set.
           // https://docs.btcpayserver.org/API/Greenfield/v1/#operation/Invoices_CreateInvoice
           speedPolicy: 'MediumSpeed',
-          // Two hours to pay, so a swap from another coin still arrives in time (Trocador's
-          // plugin asks for at least 120: https://github.com/GergelyGombai/trocador-plugin), and
-          // a day to confirm. Set here so a store setting can't stretch them: a payment that
-          // settles after the top-up is deleted (2 days) would find nothing to credit.
+          // Two hours to pay, so a swap still arrives in time (Trocador's plugin asks for at least 120:
+          // https://github.com/GergelyGombai/trocador-plugin), a day to confirm. Fixed here so a store
+          // setting can't push settlement past the top-up's deletion (2 days).
           expirationMinutes: 120,
           monitoringMinutes: 1440,
         },
@@ -183,7 +176,7 @@ export function createBtcpay(options: BtcpayOptions): PaymentProvider {
       if (!invoiceId || (delivery.storeId !== undefined && delivery.storeId !== options.storeId)) return [];
       switch (delivery.type) {
         case 'InvoiceSettled':
-          // Trust the invoice as BTCPay reports it now, not the delivery alone.
+          // Trust the invoice as BTCPay reports it now, not the delivery.
           return (await current(invoiceId)).filter((event) => event.type === 'settled');
         case 'InvoiceExpired':
           return [{ type: 'expired', externalId: invoiceId }];

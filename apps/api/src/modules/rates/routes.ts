@@ -11,10 +11,9 @@ import type { NumberLists } from './lists.ts';
 import { countryRanges, priceRate, priceRule, ratesForCountry } from './rates.ts';
 
 const PUBLIC_CACHE = 'public, max-age=300';
-/** The country overview reads the whole rate table, so it is worked out at most this often. */
+/** The overview reads the whole rate table, so it's worked out at most this often. */
 const OVERVIEW_MS = 5 * 60_000;
 
-/** Public, non-personal endpoints: site settings and the rate card. */
 export function registerPublicRoutes(
   app: FastifyInstance,
   deps: {
@@ -76,8 +75,8 @@ export function registerPublicRoutes(
     };
   });
 
-  // Public and unauthenticated: one shared answer per page, so a flood of requests can't tie up
-  // the database or the CPU. Rates only change when the operator imports a deck.
+  // Public: one shared answer per page, so a flood can't tie up the database. Rates only change on
+  // import.
   const cache = new Map<string, { at: number; body: Promise<unknown> }>();
   const shared = (key: string, load: () => Promise<unknown>): Promise<unknown> => {
     const hit = cache.get(key);
@@ -113,8 +112,7 @@ export function registerPublicRoutes(
   const countryRates = async (code: string): Promise<unknown> => ({
     country: code,
     rates: (await ratesForCountry(db, code))
-      // Destinations under a blocked prefix or above the cost cap can't be called, so they aren't
-      // advertised.
+      // Blocked or over the cost cap: not advertised.
       .filter(
         (rate) =>
           matchPrefix(rate.prefix, lists.blocked) === null &&

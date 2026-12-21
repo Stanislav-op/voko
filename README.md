@@ -1,78 +1,74 @@
 # Voko
 
-Call any phone from your browser, without giving your name.
+Anonymous calls in your browser.
 
-Voko is a prepaid calling service in the browser. Your account is 12 random words, with no email,
-phone number or name. You add credit with Bitcoin, Lightning, Monero or a card and call phones around the
-world. It can't call emergency numbers.
+Call any phone internationally. Your account is a 12-word passphrase: no email, phone number or
+name. Prepaid credit in BTC, XMR and more (cards optional), charged per minute. Open source.
+No KYC. Emergency numbers can't be called.
 
-Calling services usually want your email, phone number and card, and keep your call history. Voko
-keeps as little as it can, says plainly what others can still see, and lets you check the code.
+## Stored
 
-## What it keeps
-
-- A keyed hash of the 12 words (HMAC-SHA256 with `SERVER_PEPPER`), to find the account.
-- The balance, the status (active, paused or closed, and why), and the days (never the times) the
-  account was made, first topped up and last paid by card. The last two set the spending limits.
-- Login sessions: a hash of a random token and the day it expires (30 days on), never the login
+- A keyed hash of the passphrase (HMAC-SHA256 with `SERVER_PEPPER`), to find the account.
+- The balance, the status (active, paused or closed, and why), and the dates (never times) the
+  account was made, first topped up and last paid by card. The last two set the card limits.
+- Login sessions: a hash of a random token and the date it expires (30 days on). Never the login
   time. Deleted at logout or expiry.
-- A payment while it's being confirmed: the account, its amount, the provider's reference and when
-  it started and was credited. Deleted about an hour after the credit is added, or after 2 days if
-  it's never paid (up to 3 weeks while Stripe is still confirming it).
+- A payment being confirmed: the account, the amount, the provider's reference, and when it
+  started and was credited. Deleted about an hour after it's credited, after 2 days if never paid,
+  up to 3 weeks while Stripe is still confirming it.
 - Daily totals of money in and out, with no account attached, for tax records.
-- In memory only: each live call. The number is dropped once it's dialed; the rest (its country,
-  price and times) 10 minutes after the call ends, or up to 5 hours if the phone network is slow
-  to confirm the end.
-- In memory only, for accounts under the card limit: what they spent today. Nothing about past
-  calls otherwise. A restart forgets it.
+- In memory only: each live call. The number is dropped once dialed, the rest (country, price,
+  times) 10 minutes after the call ends, or up to 5 hours if the phone network is slow to confirm
+  the end.
+- In memory only, for accounts under the card limit: what they spent today. A restart forgets it.
 
-## What it never keeps
+## Never stored
 
-- Your name, email address, phone number or postal address. There are no fields for them.
-- The 12 words. Your browser makes them; the server sees them only when you sign up or log in.
-- A history of calls or payments on its disk: no list of numbers called, or of money added or
-  spent. (The operator's Telnyx account does keep call records; see below.)
-- IP addresses. The web server logs nothing about visitors, the API logs only failures (each line
-  scrubbed of addresses, phone numbers, phrases, tokens and call ids), and rate limits use an
-  in-memory hash whose key changes every hour.
+- Your name, email, phone number or address. There are no fields for them.
+- The passphrase. Your browser makes it; the server sees it only at signup and login.
+- A call or payment history: no list of numbers called, or of money added or spent. (The
+  operator's Telnyx account keeps call records; see below.)
+- IP addresses. The web server logs nothing about visitors. The API logs only failures, scrubbed of
+  addresses, phone numbers, passphrases, tokens and call ids. Rate limits use an in-memory hash
+  whose key changes every hour.
 - Analytics or trackers. Pages load nothing from other sites.
 
-## What others can still see
+## Who sees what
 
-- **Telnyx**, the phone network: the call audio, your IP address (the browser connects to it from
-  the moment you enter a number to call), the numbers you call, when and for how long, but nothing
-  about your account. Its records are in the operator's Telnyx account. A VPN hides your IP.
-- **Stripe**, for cards: your card, email address (its checkout asks for one) and IP address, and a
-  random payment id, never the account. Voko doesn't store or log the email, name or billing
-  address in Stripe's notices.
-- **BTCPay Server**, the operator's crypto payment server: the payment, a random id for it and
-  your IP address while you pay. On-chain Bitcoin payments are public.
+- **Telnyx**, the phone network: the audio, your IP (from the moment you enter a number), the
+  numbers you call, when and for how long. Nothing about your account. Its records stay in the
+  operator's Telnyx account. A VPN hides your IP; we highly recommend Mullvad.
+- **Stripe**, if cards are on: your card, email (its checkout asks for one), IP and a random payment
+  id. Never the account. Voko doesn't store or log the name, email or billing address in Stripe's
+  notices.
+- **BTCPay Server**, the operator's crypto payment server: the payment, a random id and your IP
+  while you pay. On-chain BTC payments are public.
 - **The people you call**: a shared caller ID, or no number.
-- **Whoever runs the server**, and its hosting provider, could run changed code or read what the
-  server holds. Open code shows what Voko does, not what a given server runs.
+- **The operator** and their host: they could run changed code or read what the server holds. Open
+  code shows what Voko does, not what a given server runs.
 
-The details, including what a court or police order could get from each: [docs/privacy.md](docs/privacy.md).
+Details, including what a court or police order could get from each: [docs/privacy.md](docs/privacy.md).
 
-## Check it yourself
+## Check the code
 
-- `apps/api/src/modules/calls/service.ts`: live calls in a `Map`, the number cleared once dialed,
-  ended calls dropped after 10 minutes (5 hours at most while the carrier hasn't confirmed the end).
+- `apps/api/src/modules/calls/service.ts`: live calls in a `Map`. The number is cleared once
+  dialed, ended calls dropped after 10 minutes (5 hours at most while the carrier hasn't confirmed
+  the end).
 - `apps/api/src/db/schema.ts`: every table and column. Deletions: `apps/api/src/jobs/retention.ts`.
 - `apps/api/src/modules/balance/balance.ts`: the balance is the only money record.
-- `apps/api/src/logger.ts`: the fields a log line may hold, and the scrubber run on every line.
-- `apps/web/src/lib/phone-line.ts`: the browser's receive-only Telnyx login: no call reports, audio
-  only through Telnyx's relay (so your local and other network addresses aren't sent), and no
-  reconnect ids kept between calls.
-- `e2e/privacy.mjs`: loads the main pages of a Voko server, signs up, and fails on any request to
-  another site, a CSP violation, a missing security header or a weak session cookie. Run it with
+- `apps/api/src/logger.ts`: what a log line may hold, and the scrubber run on every line.
+- `apps/web/src/lib/phone-line.ts`: the browser's receive-only Telnyx login. No call reports, audio
+  only through Telnyx's relay (your local network addresses aren't sent), no reconnect ids kept
+  between calls.
+- `e2e/privacy.mjs`: loads a Voko server's pages, signs up, and fails on any request to another
+  site, a CSP violation, a missing security header or a weak session cookie. Run it with
   `pnpm e2e https://voko.example` after `pnpm install` and `pnpm exec playwright install chromium`.
 
 ## More
 
 - [SELF_HOSTING.md](SELF_HOSTING.md): running a server.
 - [CONTRIBUTING.md](CONTRIBUTING.md): development setup and the checks a change must pass.
-- [docs/privacy.md](docs/privacy.md): what's stored, who can see it, and what a court order could
-  get.
+- [docs/privacy.md](docs/privacy.md): what's stored, who sees it, and what a court order could get.
 - [SECURITY.md](SECURITY.md): reporting a vulnerability privately.
 
 ## License

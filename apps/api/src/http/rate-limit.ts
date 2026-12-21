@@ -8,10 +8,8 @@ export const ONION_HEADER = 'x-onion-request';
 const HOUR_MS = 60 * 60 * 1000;
 
 /**
- * Rate-limit buckets keyed by HMAC(random key, client IP). The key lives only in memory and is
- * replaced every hour on a timer, so buckets left in memory can't be tied back to IP addresses
- * once their hour is over. An IPv6 client gets a whole /64, so IPv6 addresses count by their /64.
- * All onion traffic arrives from the Tor daemon, so it shares one bucket with its own, higher limit.
+ * Buckets keyed by HMAC(hourly in-memory key, IP), so old buckets can't be tied back to addresses.
+ * IPv6 counts by /64. All onion traffic shares one bucket with a higher limit.
  */
 export function createBucketKeys(rotateMs = HOUR_MS) {
   let key = randomBytes(32);

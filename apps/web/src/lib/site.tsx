@@ -5,11 +5,8 @@ import { api } from './api.ts';
 export interface PaymentMethod {
   id: 'btcpay' | 'stripe' | 'fake';
   kind: 'card' | 'crypto';
-  /** BTCPay only: the store takes Monero. */
   monero?: boolean;
-  /** BTCPay only: the store takes Lightning. */
   lightning?: boolean;
-  /** BTCPay only: the store takes other coins, swapped by Trocador. */
   altcoins?: boolean;
 }
 
@@ -24,17 +21,13 @@ export interface SiteConfig {
     updated: string | null;
   };
   sourceUrl: string | null;
-  /** The https site's origin, if this instance has one. */
   webUrl: string | null;
-  /** The onion site's origin, if this instance has one. */
   onionUrl: string | null;
   sessionDays: number;
-  /** How long the operator keeps backups, or null when not set. */
   backupDays: number | null;
   billing: { minSecs: number; incrementSecs: number };
   topup: { minMicros: number; maxMicros: number; presetsMicros: number[]; methods: PaymentMethod[] };
   caps: CapRules;
-  /** `callerCountries`: the countries callers can pick a number to call from. */
   calls: {
     enabled: boolean;
     callerIdWithheld: boolean;
@@ -43,7 +36,7 @@ export interface SiteConfig {
   };
 }
 
-/** Shown until /api/config answers: the defaults from .env.example. */
+/** Shown until /api/config answers. */
 const FALLBACK: SiteConfig = {
   operator: {
     name: null,
@@ -75,7 +68,6 @@ const FALLBACK: SiteConfig = {
   calls: { enabled: false, callerIdWithheld: false, emergencyNumbers: [], callerCountries: [] },
 };
 
-/** `loaded` is false while the defaults are still showing. */
 export type Site = SiteConfig & { loaded: boolean };
 
 const SiteContext = createContext<Site>({ ...FALLBACK, loaded: false });
@@ -101,5 +93,5 @@ export function SiteProvider({ children }: { children: ReactNode }) {
 
 export const useSite = (): Site => useContext(SiteContext);
 
-/** True on the onion site, where Tor Browser can't make calls. */
+/** Tor Browser can't make calls. */
 export const onOnion = (): boolean => window.location.hostname.endsWith('.onion');

@@ -1,5 +1,4 @@
-// The self-hosted ALTCHA proof-of-work widget. It solves a small puzzle in a web worker served
-// from our own origin; nothing is sent to any third party.
+// Self-hosted ALTCHA widget: solves its puzzle in a worker from our own origin.
 import 'altcha/external';
 import 'altcha/altcha.css';
 import 'altcha/types/react';

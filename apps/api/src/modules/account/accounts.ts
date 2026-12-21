@@ -22,10 +22,7 @@ export async function setAccountStatus(
   return updated.length > 0;
 }
 
-/**
- * Deletes an account and everything attached to it, immediately and for good. Any credit left
- * is recorded in the daily totals as forfeited, without the account id.
- */
+/** Leftover credit goes into the daily totals as forfeited, without the account id. */
 export async function deleteAccountData(db: Db, accountId: string): Promise<boolean> {
   return db.transaction(async (tx) => {
     let balance: number;

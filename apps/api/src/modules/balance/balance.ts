@@ -1,7 +1,5 @@
-// Balances. The balance is the only money record kept for an account: no history of what was
-// added or spent. Each change locks the account row first, so concurrent changes serialize per
-// account, and the balance can never go negative (the database also refuses it). Money in and
-// out goes into anonymous daily totals for tax records.
+// The balance is the only money record for an account. Each change locks the account row, and a
+// balance can't go below zero (the database refuses it too).
 import { assertMicros } from '@app/shared';
 import { eq, sql } from 'drizzle-orm';
 import type { Executor, Tx } from '../../db/client.ts';
@@ -15,7 +13,6 @@ export class AccountNotFoundError extends Error {
   override name = 'AccountNotFoundError';
 }
 
-/** A line in the anonymous daily totals kept for tax records. */
 export interface Revenue {
   provider: string;
   kind: string;
@@ -27,7 +24,6 @@ export interface LockedAccount {
   status: 'active' | 'flagged' | 'banned';
 }
 
-/** Locks the account row until the transaction ends and returns its current state. */
 export async function lockAccount(tx: Tx, accountId: string): Promise<LockedAccount> {
   const [row] = await tx
     .select({ balanceMicros: accounts.balanceMicros, status: accounts.status })
@@ -57,11 +53,7 @@ export async function addRevenue(executor: Executor, revenue: Revenue): Promise<
     });
 }
 
-/**
- * Adds `amountMicros` (negative to take away) inside the caller's transaction and returns the new
- * balance. Throws InsufficientBalanceError instead of going below zero. Callers make sure each
- * change happens once (a call is billed when its row turns final, a payment when it settles).
- */
+/** Negative takes away. Callers make sure each change happens once. */
 export async function changeBalance(
   tx: Tx,
   input: { accountId: string; amountMicros: number; revenue?: Revenue[] },

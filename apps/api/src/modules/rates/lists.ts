@@ -3,15 +3,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import type { Config } from '../../config.ts';
 
 export interface NumberLists {
-  /** Destination prefixes that are never called. */
   blocked: Set<string>;
-  /** Emergency numbers, always refused. */
   emergency: Set<string>;
 }
 
 /**
- * Reads both lists at startup; a broken file stops the boot instead of silently allowing calls.
- * A `.local.txt` file next to the blocked list (gitignored) adds numbers the operator mustn't publish.
+ * A broken file stops the boot. A gitignored `.local.txt` next to the blocked list adds numbers the
+ * operator mustn't publish.
  */
 export function loadNumberLists(
   config: Pick<Config, 'BLOCKED_PREFIXES_FILE' | 'EMERGENCY_NUMBERS_FILE'>,
